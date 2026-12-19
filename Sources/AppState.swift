@@ -10,6 +10,9 @@ final class AppState: ObservableObject {
     @Published var isLoadingIP: Bool = false
     @Published var items: [CheckItem] = []
     @Published var isScanning: Bool = false
+    @Published var scanCompletedCount: Int = 0
+    @Published var scanTotalCount: Int = 22
+    @Published var activeScanCategory: CheckCategory? = nil
     @Published var isApplying: Bool = false
     @Published var statusBanner: String = "正在自动扫描本机已有配置..."
     @Published var bannerIsError: Bool = false
@@ -128,18 +131,45 @@ final class AppState: ObservableObject {
         }
     }
 
+    var scanProgress: Double {
+        guard scanTotalCount > 0 else { return 0 }
+        return min(1.0, Double(scanCompletedCount) / Double(scanTotalCount))
+    }
+
     func runFullScan() {
         guard !isScanning else { return }
         isScanning = true
-        setBanner("正在扫描 Clash、双轨出口、硬熔断与旧残留...", isError: false)
+        let placeholders = SystemEngine.makePlaceholderItems(config: config)
+        self.items = placeholders
+        self.scanCompletedCount = 0
+        self.scanTotalCount = placeholders.count
+        self.activeScanCategory = .clashCore
+        setBanner("正在逐项巡检 6 大模块（0/\(placeholders.count)）...", isError: false)
         let currentCfg = config
+
         Task.detached {
-            let scanned = SystemEngine.runAllChecks(config: currentCfg)
+            let scanned = SystemEngine.runAllChecks(config: currentCfg) { item in
+                Task { @MainActor in
+                    if let idx = self.items.firstIndex(where: { $0.id == item.id }) {
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            self.items[idx] = item
+                        }
+                    }
+                    self.scanCompletedCount = self.items.filter { $0.status != .checking }.count
+                    self.activeScanCategory = self.items.first(where: { $0.status == .checking })?.category
+                    self.setBanner("正在自检：\(item.category.rawValue)（\(self.scanCompletedCount)/\(self.scanTotalCount)）", isError: false)
+                }
+            }
             let bks = SystemEngine.listBackups()
             await MainActor.run {
-                self.items = scanned
-                self.backups = bks
-                self.isScanning = false
+                withAnimation(.easeOut(duration: 0.2)) {
+                    self.items = scanned
+                    self.scanCompletedCount = scanned.count
+                    self.scanTotalCount = scanned.count
+                    self.activeScanCategory = nil
+                    self.backups = bks
+                    self.isScanning = false
+                }
                 let fails = scanned.filter { $0.status == .fail }.count
                 let warns = scanned.filter { $0.status == .warn }.count
                 if fails == 0 && warns == 0 {

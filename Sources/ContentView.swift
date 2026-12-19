@@ -753,6 +753,38 @@ struct ContentView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
 
+            // Overall Live Scan Progress Strip (slides in cleanly during scan)
+            if state.isScanning {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.mini)
+                        Text(state.activeScanCategory.map { "正在扫描：\($0.rawValue)" } ?? "正在收尾汇总...")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundColor(cyan)
+                        Spacer()
+                        Text("\(state.scanCompletedCount) / \(state.scanTotalCount)  (\(Int(state.scanProgress * 100))%)")
+                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                            .foregroundColor(emerald)
+                    }
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule()
+                                .fill(Color.white.opacity(0.08))
+                            Capsule()
+                                .fill(LinearGradient(colors: [cyan, emerald], startPoint: .leading, endPoint: .trailing))
+                                .frame(width: max(8, geo.size.width * state.scanProgress))
+                                .animation(.easeOut(duration: 0.2), value: state.scanProgress)
+                        }
+                    }
+                    .frame(height: 5)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(cyan.opacity(0.07))
+                .overlay(Rectangle().frame(height: 1).foregroundColor(cyan.opacity(0.18)), alignment: .bottom)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     ForEach(CheckCategory.allCases) { cat in
@@ -782,19 +814,58 @@ struct ContentView: View {
     }
 
     private func categorySection(_ category: CheckCategory, items: [CheckItem]) -> some View {
+        let total = items.count
+        let doneCount = items.filter { $0.status != .checking }.count
         let passedInCat = items.filter { $0.status == .pass }.count
+        let failedInCat = items.filter { $0.status == .fail }.count
+        let isCatChecking = doneCount < total
+        let isActiveCat = state.activeScanCategory == category
+        let catProgress = total > 0 ? Double(doneCount) / Double(total) : 0
+
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 7) {
                 Image(systemName: category.icon)
                     .font(.system(size: 12, weight: .bold))
-                    .foregroundColor(cyan)
+                    .foregroundColor(isActiveCat ? emerald : cyan)
                 Text(category.rawValue)
                     .font(.system(size: 12.5, weight: .bold))
                     .foregroundColor(Color(red: 0.89, green: 0.93, blue: 0.98))
                 Spacer()
-                Text("\(passedInCat)/\(items.count) 通过")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(passedInCat == items.count ? CheckStatus.pass.color : .secondary)
+
+                if isCatChecking {
+                    HStack(spacing: 7) {
+                        // Mini per-category progress bar
+                        ZStack(alignment: .leading) {
+                            Capsule()
+                                .fill(Color.white.opacity(0.09))
+                                .frame(width: 66, height: 5)
+                            Capsule()
+                                .fill(LinearGradient(colors: [cyan, emerald], startPoint: .leading, endPoint: .trailing))
+                                .frame(width: max(isActiveCat ? 10 : 0, 66 * catProgress), height: 5)
+                                .animation(.easeOut(duration: 0.18), value: doneCount)
+                        }
+                        if isActiveCat {
+                            ProgressView().controlSize(.mini)
+                            Text("检测中 \(doneCount)/\(total)")
+                                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                                .foregroundColor(cyan)
+                        } else {
+                            Text("等待检测 0/\(total)")
+                                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                } else {
+                    HStack(spacing: 6) {
+                        // Completed mini bar (green if all pass, coral/amber if issues)
+                        Capsule()
+                            .fill(passedInCat == total ? CheckStatus.pass.color : (failedInCat > 0 ? CheckStatus.fail.color : CheckStatus.warn.color))
+                            .frame(width: 28, height: 4)
+                        Text("\(passedInCat)/\(total) 通过")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(passedInCat == total ? CheckStatus.pass.color : (failedInCat > 0 ? CheckStatus.fail.color : CheckStatus.warn.color))
+                    }
+                }
             }
 
             LazyVGrid(
@@ -811,17 +882,25 @@ struct ContentView: View {
 
     private func checkGridCard(_ item: CheckItem) -> some View {
         let hasSensitiveIP = containsIPv4(item.detail)
+        let isItemChecking = item.status == .checking
         return VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: item.status.icon)
-                    .font(.system(size: 14.5, weight: .semibold))
-                    .foregroundColor(item.status.color)
-                    .padding(.top, 1)
+                if isItemChecking {
+                    ProgressView()
+                        .controlSize(.small)
+                        .frame(width: 15, height: 15)
+                        .padding(.top, 1)
+                } else {
+                    Image(systemName: item.status.icon)
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundColor(item.status.color)
+                        .padding(.top, 1)
+                }
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.title)
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(.white)
+                        .foregroundColor(isItemChecking ? Color.white.opacity(0.75) : .white)
                         .lineLimit(1)
                         .truncationMode(.tail)
 
@@ -837,7 +916,7 @@ struct ContentView: View {
                         } else {
                             Text(item.detail)
                                 .font(.system(size: 10.5, design: .monospaced))
-                                .foregroundColor(Color.white.opacity(0.66))
+                                .foregroundColor(isItemChecking ? cyan.opacity(0.72) : Color.white.opacity(0.66))
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                         }
@@ -846,7 +925,7 @@ struct ContentView: View {
 
                 Spacer(minLength: 4)
 
-                if item.status != .pass, let action = item.fixAction {
+                if item.status != .pass && item.status != .checking, let action = item.fixAction {
                     Button(action.buttonTitle) {
                         state.executeFix(action)
                     }
@@ -890,7 +969,8 @@ struct ContentView: View {
         .overlay(
             RoundedRectangle(cornerRadius: 10)
                 .stroke(item.status == .fail ? CheckStatus.fail.color.opacity(0.45) :
-                        (item.status == .warn ? CheckStatus.warn.color.opacity(0.35) : borderSubtle),
+                        (item.status == .warn ? CheckStatus.warn.color.opacity(0.35) :
+                        (isItemChecking ? cyan.opacity(0.28) : borderSubtle)),
                         lineWidth: 1)
         )
         .cornerRadius(10)
@@ -907,7 +987,7 @@ struct ContentView: View {
                 .lineLimit(1)
             Spacer()
 
-            Text("v1.3")
+            Text("v1.4")
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundColor(.secondary)
 
