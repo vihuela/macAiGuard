@@ -1,0 +1,130 @@
+import Foundation
+import SwiftUI
+
+enum CheckStatus: String, Sendable {
+    case pass
+    case fail
+    case warn
+    case checking
+
+    var label: String {
+        switch self {
+        case .pass: return "通过"
+        case .fail: return "未配置"
+        case .warn: return "需注意"
+        case .checking: return "检测中"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .pass: return "checkmark.shield.fill"
+        case .fail: return "xmark.octagon.fill"
+        case .warn: return "exclamationmark.triangle.fill"
+        case .checking: return "arrow.triangle.2.circlepath"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .pass: return Color(red: 0.20, green: 0.83, blue: 0.60)   // emerald
+        case .fail: return Color(red: 0.97, green: 0.44, blue: 0.44)   // coral red
+        case .warn: return Color(red: 0.98, green: 0.75, blue: 0.14)   // amber
+        case .checking: return Color(red: 0.22, green: 0.74, blue: 0.97)
+        }
+    }
+}
+
+enum CheckCategory: String, CaseIterable, Identifiable, Sendable {
+    case clashCore = "一、Clash Verge 核心与性能"
+    case aiRouting = "二、AI 专线策略组与防漏规则"
+    case systemNet = "三、本机网络与 IPv6 防旁路"
+    case liveTrace = "四、实时双轨出口实测"
+    case claudeGuard = "五、Claude CLI 双层硬熔断"
+    case hygiene = "六、旧残留与边界隔离"
+
+    var id: String { rawValue }
+
+    var icon: String {
+        switch self {
+        case .clashCore: return "cpu.fill"
+        case .aiRouting: return "shield.lefthalf.filled"
+        case .systemNet: return "wifi"
+        case .liveTrace: return "globe.americas.fill"
+        case .claudeGuard: return "terminal.fill"
+        case .hygiene: return "sparkles"
+        }
+    }
+}
+
+enum FixAction: String, Sendable {
+    case applyClashConfig
+    case reloadClash
+    case syncMetaCubeX
+    case disableWifiIPv6
+    case applyClaudeGuard
+    case cleanOldKeychain
+    case cleanDesktopCache
+    case openClashVerge
+
+    var buttonTitle: String {
+        switch self {
+        case .applyClashConfig: return "写入 Clash 配置"
+        case .reloadClash: return "重载 Clash"
+        case .syncMetaCubeX: return "同步最新规则"
+        case .disableWifiIPv6: return "一键关 IPv6"
+        case .applyClaudeGuard: return "部署硬熔断"
+        case .cleanOldKeychain: return "清理旧钥匙串"
+        case .cleanDesktopCache: return "清理旧缓存"
+        case .openClashVerge: return "打开 Clash"
+        }
+    }
+}
+
+struct CheckItem: Identifiable, Sendable {
+    let id: String
+    let category: CheckCategory
+    let title: String
+    var status: CheckStatus
+    var detail: String
+    var guidance: String
+    var fixAction: FixAction?
+}
+
+struct ISPConfig: Sendable, Equatable {
+    var server: String = ""
+    var port: String = "12324"
+    var username: String = ""
+    var password: String = ""
+    var clashPort: String = "7897"
+    var timezone: String = "America/Los_Angeles"
+    var realClaudePath: String = "/opt/homebrew/bin/claude"
+    var activeNetworkService: String = "Wi-Fi"
+
+    var isISPComplete: Bool {
+        !server.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        !port.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        !password.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
+struct IPGeoInfo: Sendable {
+    let query: String
+    let country: String
+    let regionName: String
+    let city: String
+    let timezone: String
+    let isp: String
+    let org: String
+    let hosting: Bool
+    let proxy: Bool
+
+    var summaryLine: String {
+        "\(city), \(regionName), \(country) · \(isp) · 时区 \(timezone)"
+    }
+
+    var isCleanResidential: Bool {
+        !hosting && !proxy
+    }
+}

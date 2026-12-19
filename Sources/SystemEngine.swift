@@ -1,0 +1,1048 @@
+import Foundation
+import AppKit
+
+struct ShellResult: Sendable {
+    let code: Int32
+    let stdout: String
+    let stderr: String
+}
+
+enum SystemEngine {
+    static let homeDir = FileManager.default.homeDirectoryForCurrentUser.path
+    static let clashDir = "\(homeDir)/Library/Application Support/io.github.clash-verge-rev.clash-verge-rev"
+    static let clashYamlPath = "\(clashDir)/clash-verge.yaml"
+    static let clashConfigPath = "\(clashDir)/config.yaml"
+    static let scriptJsPath = "\(clashDir)/profiles/Script.js"
+    static let rulesetDir = "\(clashDir)/ruleset"
+    static let wrapperPath = "\(homeDir)/.local/bin/claude"
+    static let settingsJsonPath = "\(homeDir)/.claude/settings.json"
+    static let backupRoot = "\(homeDir)/.ai-hydra-guard-backups"
+
+    static let metaCubeXSources: [(filename: String, url: String)] = [
+        ("ai_openai.mrs", "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/openai.mrs"),
+        ("ai_anthropic.mrs", "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/anthropic.mrs"),
+        ("ai_gemini.mrs", "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/google-gemini.mrs")
+    ]
+
+    // MARK: - Subprocess Helper
+    static func run(_ executable: String, _ args: [String], timeout: TimeInterval = 12) -> ShellResult {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = args
+
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        process.standardOutput = outPipe
+        process.standardError = errPipe
+
+        do {
+            try process.run()
+        } catch {
+            return ShellResult(code: -1, stdout: "", stderr: error.localizedDescription)
+        }
+
+        let deadline = Date().addingTimeInterval(timeout)
+        while process.isRunning && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        if process.isRunning {
+            process.terminate()
+            return ShellResult(code: 124, stdout: "", stderr: "Timeout")
+        }
+
+        let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+        let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+        return ShellResult(
+            code: process.terminationStatus,
+            stdout: String(data: outData, encoding: .utf8) ?? "",
+            stderr: String(data: errData, encoding: .utf8) ?? ""
+        )
+    }
+
+    static func runShell(_ command: String, timeout: TimeInterval = 12) -> ShellResult {
+        run("/bin/zsh", ["-lc", command], timeout: timeout)
+    }
+
+    // MARK: - Smart One-Line Proxy Parser
+    /// Supports:
+    /// - host:port:user:pass
+    /// - socks5://user:pass@host:port / http://user:pass@host:port
+    static func parseProxyLine(_ raw: String) -> (server: String, port: String, user: String, pass: String, warnedHTTPPort: Bool)? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        // Format 1: scheme://user:pass@host:port
+        if trimmed.contains("://"), let url = URL(string: trimmed), let host = url.host, let port = url.port {
+            let user = url.user ?? ""
+            let pass = url.password ?? ""
+            let portStr = String(port)
+            let warned = (portStr == "12323")
+            return (host, warned ? "12324" : portStr, user, pass, warned)
+        }
+
+        // Format 2: host:port:user:pass
+        let parts = trimmed.split(separator: ":", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
+        if parts.count == 4, !parts[0].isEmpty, Int(parts[1]) != nil {
+            let warned = (parts[1] == "12323")
+            return (parts[0], warned ? "12324" : parts[1], parts[2], parts[3], warned)
+        }
+        return nil
+    }
+
+    // MARK: - Auto-Detect Current Machine Config (100% Read-Only)
+    static func detectCurrentConfig() -> ISPConfig {
+        var cfg = ISPConfig()
+
+        // 1. Read existing Script.js ISP details if present
+        if let scriptTxt = try? String(contentsOfFile: scriptJsPath, encoding: .utf8) {
+            if let s = firstCapture(#""server"\s*:\s*"([^"]+)""#, in: scriptTxt) { cfg.server = s }
+            if let p = firstCapture(#""port"\s*:\s*(\d+)"#, in: scriptTxt) { cfg.port = p }
+            if let u = firstCapture(#""username"\s*:\s*"([^"]+)""#, in: scriptTxt) { cfg.username = u }
+            if let pw = firstCapture(#""password"\s*:\s*"([^"]+)""#, in: scriptTxt) { cfg.password = pw }
+        }
+
+        // 2. Detect Clash mixed-port from config.yaml or clash-verge.yaml
+        for p in [clashYamlPath, clashConfigPath] {
+            if let txt = try? String(contentsOfFile: p, encoding: .utf8),
+               let mp = firstCapture(#"(?m)^mixed-port:\s*(\d+)"#, in: txt) {
+                cfg.clashPort = mp
+                break
+            }
+        }
+
+        // 3. Detect timezone from existing settings.json or wrapper
+        if let data = FileManager.default.contents(atPath: settingsJsonPath),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let env = obj["env"] as? [String: Any],
+           let tz = env["TZ"] as? String, !tz.isEmpty {
+            cfg.timezone = tz
+        } else if let wrapTxt = try? String(contentsOfFile: wrapperPath, encoding: .utf8),
+                  let tz = firstCapture(#"TZ="([^"]+)""#, in: wrapTxt) {
+            cfg.timezone = tz
+        }
+
+        // 4. Detect real claude binary path (never pointing to ~/.local/bin/claude itself!)
+        cfg.realClaudePath = detectRealClaudeBinary()
+
+        // 5. Detect active network service (prefer Wi-Fi or whichever has an IPv4 address)
+        cfg.activeNetworkService = detectActiveNetworkService()
+
+        return cfg
+    }
+
+    static func detectRealClaudeBinary() -> String {
+        // First inspect existing wrapper exec target if valid
+        if let wrapTxt = try? String(contentsOfFile: wrapperPath, encoding: .utf8),
+           let target = firstCapture(#"exec\s+([^\s"]+)\s+"\$@""#, in: wrapTxt),
+           target != wrapperPath, FileManager.default.isExecutableFile(atPath: target) {
+            return target
+        }
+
+        // Otherwise check common install paths & `which -a claude`
+        let candidates = [
+            "/opt/homebrew/bin/claude",
+            "/usr/local/bin/claude",
+            "\(homeDir)/.npm-global/bin/claude",
+            "\(homeDir)/.bun/bin/claude"
+        ]
+        for c in candidates where c != wrapperPath && FileManager.default.isExecutableFile(atPath: c) {
+            return c
+        }
+
+        let res = runShell("which -a claude 2>/dev/null")
+        for line in res.stdout.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty && trimmed != wrapperPath && FileManager.default.isExecutableFile(atPath: trimmed) {
+                return trimmed
+            }
+        }
+        return "/opt/homebrew/bin/claude"
+    }
+
+    static func detectActiveNetworkService() -> String {
+        let listRes = run("/usr/sbin/networksetup", ["-listallnetworkservices"])
+        let services = listRes.stdout
+            .components(separatedBy: .newlines)
+            .dropFirst()
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.hasPrefix("*") }
+
+        for svc in services {
+            let info = run("/usr/sbin/networksetup", ["-getinfo", svc]).stdout
+            if info.contains("IP address:") && !info.contains("IP address: none") {
+                return svc
+            }
+        }
+        return services.contains("Wi-Fi") ? "Wi-Fi" : (services.first ?? "Wi-Fi")
+    }
+
+    // MARK: - IP Geolocation & Timezone Lookup
+    static func lookupIPGeo(_ ip: String, clashPort: String) -> Result<IPGeoInfo, Error> {
+        let cleanIP = ip.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanIP.isEmpty else {
+            return .failure(NSError(domain: "AIHydraGuard", code: 1, userInfo: [NSLocalizedDescriptionKey: "请先填写静态住宅 IP 地址"]))
+        }
+        let urlStr = "http://ip-api.com/json/\(cleanIP)?fields=status,message,country,regionName,city,timezone,isp,org,hosting,proxy,query"
+        var args = ["-sS", "--max-time", "8"]
+        if isPortOpen("127.0.0.1", port: clashPort) {
+            args += ["-x", "http://127.0.0.1:\(clashPort)"]
+        }
+        args.append(urlStr)
+        let res = run("/usr/bin/curl", args, timeout: 10)
+        guard res.code == 0, let data = res.stdout.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              (json["status"] as? String) == "success" else {
+            let msg = res.stderr.isEmpty ? "无法解析 IP 归属地，请检查网络或 IP 格式" : res.stderr
+            return .failure(NSError(domain: "AIHydraGuard", code: 2, userInfo: [NSLocalizedDescriptionKey: msg]))
+        }
+        return .success(IPGeoInfo(
+            query: json["query"] as? String ?? cleanIP,
+            country: json["country"] as? String ?? "Unknown",
+            regionName: json["regionName"] as? String ?? "",
+            city: json["city"] as? String ?? "",
+            timezone: json["timezone"] as? String ?? "America/Los_Angeles",
+            isp: json["isp"] as? String ?? "",
+            org: json["org"] as? String ?? "",
+            hosting: json["hosting"] as? Bool ?? false,
+            proxy: json["proxy"] as? Bool ?? false
+        ))
+    }
+
+    // MARK: - Full 25-Item Live Inspection
+    static func runAllChecks(config: ISPConfig) -> [CheckItem] {
+        var items: [CheckItem] = []
+        let fm = FileManager.default
+        let yamlTxt = (try? String(contentsOfFile: clashYamlPath, encoding: .utf8)) ?? ""
+        let scriptTxt = (try? String(contentsOfFile: scriptJsPath, encoding: .utf8)) ?? ""
+        let clashInstalled = fm.fileExists(atPath: "/Applications/Clash Verge.app")
+        let expectedIP = firstCapture(#""server"\s*:\s*"(\d+\.\d+\.\d+\.\d+)""#, in: scriptTxt) ?? config.server
+        let cPort = config.clashPort.isEmpty ? "7897" : config.clashPort
+
+        // --- Category 1: Clash Core & Performance ---
+        let clashRunning = !run("/usr/bin/pgrep", ["-x", "clash-verge"]).stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        items.append(CheckItem(
+            id: "clash_installed",
+            category: .clashCore,
+            title: "Clash Verge Rev 已安装并运行",
+            status: (clashInstalled && clashRunning) ? .pass : .fail,
+            detail: clashRunning ? "运行中 · 端口 \(cPort)" : (clashInstalled ? "已安装但未启动" : "未在 /Applications 检测到 Clash Verge.app"),
+            guidance: "请先安装并启动 Clash Verge Rev，并导入你自己的常规机场订阅。",
+            fixAction: clashInstalled ? .openClashVerge : nil
+        ))
+
+        let modeRule = regexMatch(#"(?m)^mode:\s*rule\b"#, in: yamlTxt)
+        let allowLanOff = regexMatch(#"(?m)^allow-lan:\s*false\b"#, in: yamlTxt)
+        items.append(CheckItem(
+            id: "clash_mode_lan",
+            category: .clashCore,
+            title: "规则模式（mode: rule）且关闭局域网代理",
+            status: (modeRule && allowLanOff) ? .pass : .fail,
+            detail: "mode=\(modeRule ? "rule" : "非rule") · allow-lan=\(allowLanOff ? "false" : "true/缺失")",
+            guidance: "顶部模式必须保持「规则（Rule）」，日常请关闭「允许局域网连接（allow-lan）」。",
+            fixAction: .openClashVerge
+        ))
+
+        let ipv6Off = regexMatch(#"(?m)^ipv6:\s*false\b"#, in: yamlTxt)
+        let dnsBlk = firstCapture(#"(?m)^dns:\n((?:  .*\n)+)"#, in: yamlTxt) ?? ""
+        let dnsOk = dnsBlk.contains("enhanced-mode: fake-ip") && dnsBlk.contains("ipv6: false")
+        items.append(CheckItem(
+            id: "clash_ipv6_dns",
+            category: .clashCore,
+            title: "Clash IPv6 关闭 & DNS fake-ip 开启",
+            status: (ipv6Off && dnsOk) ? .pass : .fail,
+            detail: "ipv6=\(ipv6Off ? "false" : "true") · fake-ip=\(dnsBlk.contains("enhanced-mode: fake-ip")) · dns.ipv6=\(dnsBlk.contains("ipv6: false") ? "false" : "未关")",
+            guidance: "点击右侧一键写入配置并重载 Clash，关闭 IPv6 防止双栈旁路泄露、确保 fake-ip 防 DNS 泄露。",
+            fixAction: .applyClashConfig
+        ))
+
+        let tunBlk = firstCapture(#"(?m)^tun:\n((?:  .*\n)+)"#, in: yamlTxt) ?? ""
+        let tunEnabled = tunBlk.contains("enable: true") && tunBlk.contains("auto-route: true") && tunBlk.contains("any:53")
+        let tunMixed = tunBlk.contains("stack: mixed")
+        items.append(CheckItem(
+            id: "clash_tun",
+            category: .clashCore,
+            title: "TUN 模式开启（推荐 mixed 混合内核栈）",
+            status: (tunEnabled && tunMixed) ? .pass : (tunEnabled ? .warn : .fail),
+            detail: "TUN=\(tunEnabled ? "开启" : "未开") · stack=\(tunMixed ? "mixed" : (tunBlk.contains("gvisor") ? "gvisor(旧)" : "未知"))",
+            guidance: tunEnabled ? "TUN 已开，建议升级为 mixed 栈提升 TCP 性能与稳定性。" : "必须在 Clash Verge 设置中开启「TUN 模式」，接管 CLI、桌面端与 UDP 流量。",
+            fixAction: tunEnabled ? .applyClashConfig : .openClashVerge
+        ))
+
+        let tcpConc = regexMatch(#"(?m)^tcp-concurrent:\s*true\b"#, in: yamlTxt)
+        let keepAlive = regexMatch(#"(?m)^keep-alive-interval:\s*15\b"#, in: yamlTxt)
+        items.append(CheckItem(
+            id: "clash_perf",
+            category: .clashCore,
+            title: "Clash 性能调优（tcp-concurrent + keep-alive）",
+            status: (tcpConc && keepAlive) ? .pass : .warn,
+            detail: "tcp-concurrent=\(tcpConc) · keep-alive=\(keepAlive ? "15s/60s" : "默认")",
+            guidance: "一键写入全局扩展脚本并重载 Clash，即可开启并发竞速建连与长连接保活。",
+            fixAction: .applyClashConfig
+        ))
+
+        // --- Category 2: AI Routing & Rules ---
+        let hasScript = !scriptTxt.isEmpty && !expectedIP.isEmpty
+        items.append(CheckItem(
+            id: "script_exists",
+            category: .aiRouting,
+            title: "全局扩展脚本 Script.js 已配置静态住宅 IP",
+            status: hasScript ? .pass : .fail,
+            detail: hasScript ? "目标静态住宅 IP: \(expectedIP)" : "尚未写入全局扩展脚本或未填写住宅 IP",
+            guidance: "在左侧填入你的美国静态住宅 ISP 信息（支持粘贴 HOST:PORT:USER:PASS），点击「一键应用全部配置」。",
+            fixAction: .applyClashConfig
+        ))
+
+        let aiGrpBlk = firstCapture(#"(?m)^\s*-\s*name:\s*🤖 AI（GPT / Claude / Gemini）\n((?:[ \t]+.*\n)+?)(?=^\s*-\s*name:|\z)"#, in: yamlTxt) ?? ""
+        let aiProxies = allCaptures(#"(?m)^\s*-\s*(.+)$"#, in: aiGrpBlk).map { $0.trimmingCharacters(in: .whitespaces) }
+        let aiStrict = aiProxies.count == 2 && aiProxies.contains("REJECT") && aiProxies.contains(where: { $0.contains("IPRoyal") || $0.contains("静态住宅") })
+        items.append(CheckItem(
+            id: "ai_fail_closed",
+            category: .aiRouting,
+            title: "AI 策略组严格 Fail-Closed（仅留 [住宅 IP, REJECT]）",
+            status: aiStrict ? .pass : .fail,
+            detail: aiProxies.isEmpty ? "未检测到 🤖 AI 策略组（请写入并重载 Clash）" : "当前节点: \(aiProxies.joined(separator: ", "))",
+            guidance: "AI 组绝不能出现 DIRECT 或普通机场节点，断流必须直接 REJECT 熔断。",
+            fixAction: .applyClashConfig
+        ))
+
+        let iprBlk = firstCapture(#"(- [^\n]*dialer-proxy: 🤖 AI · 前置中继（连IPRoyal）[\s\S]{0,420})"#, in: yamlTxt) ?? ""
+        let socksLocked = iprBlk.contains("type: socks5") && !iprBlk.contains("port: 12323")
+        items.append(CheckItem(
+            id: "iproyal_socks5",
+            category: .aiRouting,
+            title: "住宅出口锁定 SOCKS5（严禁切 IPRoyal HTTP:12323）",
+            status: socksLocked ? .pass : .fail,
+            detail: socksLocked ? "SOCKS5 链式前置已挂载（避开 12323 中断坑）" : "未检测到 SOCKS5 链式前置或误配了 12323 HTTP 端口",
+            guidance: "实测 IPRoyal HTTP 12323 连 Claude 报 SSL_ERROR_SYSCALL、连 Gemini 报 CONNECT aborted，必须锁定 SOCKS5 (12324)。",
+            fixAction: .applyClashConfig
+        ))
+
+        let quicOk = ["ai_openai", "ai_anthropic", "ai_gemini"].allSatisfy {
+            yamlTxt.contains("AND,((NETWORK,UDP),(DST-PORT,443),(RULE-SET,\($0))),REJECT")
+        }
+        items.append(CheckItem(
+            id: "ai_quic",
+            category: .aiRouting,
+            title: "AI QUIC（UDP 443）拦截回落 TCP HTTP/2 规则",
+            status: quicOk ? .pass : .warn,
+            detail: quicOk ? "OpenAI / Anthropic / Gemini 三组均已启用" : "尚未配置 AI QUIC 拦截规则",
+            guidance: "拦截双层 SOCKS5 下的 UDP 443，让浏览器/Gemini 1ms 秒切稳定 TCP HTTP/2。",
+            fixAction: .applyClashConfig
+        ))
+
+        let mrsInfo = checkMetaCubeXLocal(yamlTxt: yamlTxt)
+        items.append(CheckItem(
+            id: "metacubex_mrs",
+            category: .aiRouting,
+            title: "MetaCubeX 每日自动更新规则集（.mrs 本地缓存）",
+            status: mrsInfo.ok ? .pass : .fail,
+            detail: mrsInfo.detail,
+            guidance: "点击右侧一键从 GitHub (MetaCubeX/meta-rules-dat) 同步最新 .mrs 规则集。",
+            fixAction: .syncMetaCubeX
+        ))
+
+        let extraRulesOk = ["160.79.104.0/23", "PROCESS-NAME,claude", "PROCESS-NAME,Gemini", "withpersona.com"].allSatisfy { yamlTxt.contains($0) }
+        items.append(CheckItem(
+            id: "extra_ai_rules",
+            category: .aiRouting,
+            title: "Anthropic 官方 IP 段 + CLI 进程兜底 + Persona KYC 规则",
+            status: extraRulesOk ? .pass : .fail,
+            detail: extraRulesOk ? "官方 CIDR + claude/Gemini/Codex 进程 + withpersona.com 齐全" : "缺少部分兜底规则",
+            guidance: "一键写入完整版 Script.js 并重载 Clash 即可补全。",
+            fixAction: .applyClashConfig
+        ))
+
+        // --- Category 3: System Network & IPv6 ---
+        let svc = config.activeNetworkService
+        let wifiInfo = run("/usr/sbin/networksetup", ["-getinfo", svc]).stdout
+        let wifiV6Off = wifiInfo.contains("IPv6: Off")
+        items.append(CheckItem(
+            id: "mac_ipv6",
+            category: .systemNet,
+            title: "Mac 当前网卡（\(svc)）已关闭 IPv6",
+            status: wifiV6Off ? .pass : .fail,
+            detail: wifiV6Off ? "\(svc): IPv6: Off" : "\(svc) 当前未关闭 IPv6（切手机 5G 热点易泄露国内 IPv6）",
+            guidance: "点击右侧「一键关 IPv6」（可能弹出系统管理员密码确认）彻底封死 IPv6 旁路。",
+            fixAction: .disableWifiIPv6
+        ))
+
+        let portAlive = isPortOpen("127.0.0.1", port: cPort)
+        let scProxy = run("/usr/sbin/scutil", ["--proxy"]).stdout
+        let sysProxyOk = scProxy.contains("HTTPEnable : 1") && scProxy.contains("HTTPPort : \(cPort)")
+        items.append(CheckItem(
+            id: "local_port_proxy",
+            category: .systemNet,
+            title: "本地代理端口 127.0.0.1:\(cPort) 与系统代理在线",
+            status: (portAlive && sysProxyOk) ? .pass : .fail,
+            detail: "端口 \(cPort)=\(portAlive ? "监听中" : "未监听") · 系统代理=\(sysProxyOk ? "已开启" : "未开启")",
+            guidance: "请确保 Clash Verge Rev 已启动且开启「系统代理」与混合端口 \(cPort)。",
+            fixAction: .openClashVerge
+        ))
+
+        // --- Category 4: Live Dual-Track Exit Trace ---
+        if portAlive && !expectedIP.isEmpty {
+            let claudeTr = traceEndpoint("https://claude.ai/cdn-cgi/trace", clashPort: cPort)
+            let claudeOk = claudeTr["ip"] == expectedIP && claudeTr["loc"] == "US"
+            items.append(CheckItem(
+                id: "live_claude",
+                category: .liveTrace,
+                title: "实时实测：Claude 命中独享美国静态住宅",
+                status: claudeOk ? .pass : .fail,
+                detail: formatTrace(claudeTr),
+                guidance: "未命中预期住宅 IP (\(expectedIP))，请检查 Clash 是否在规则模式、🤖 AI 组是否选中住宅节点及前置是否连通。",
+                fixAction: .reloadClash
+            ))
+
+            let gptTr = traceEndpoint("https://chatgpt.com/cdn-cgi/trace", clashPort: cPort)
+            let gptOk = gptTr["ip"] == expectedIP && gptTr["loc"] == "US"
+            items.append(CheckItem(
+                id: "live_gpt",
+                category: .liveTrace,
+                title: "实时实测：ChatGPT / OpenAI 命中独享美国静态住宅",
+                status: gptOk ? .pass : .fail,
+                detail: formatTrace(gptTr),
+                guidance: "未命中预期住宅 IP (\(expectedIP))，请确认 MetaCubeX ai_openai 规则集已加载。",
+                fixAction: .reloadClash
+            ))
+
+            let dailyTr = traceEndpoint("https://www.cloudflare.com/cdn-cgi/trace", clashPort: cPort)
+            let dailyOk = !(dailyTr["ip"] ?? "").isEmpty && dailyTr["ip"] != expectedIP
+            items.append(CheckItem(
+                id: "live_daily",
+                category: .liveTrace,
+                title: "实时实测：日常流量走原有机场（不消耗住宅流量）",
+                status: dailyOk ? .pass : .warn,
+                detail: formatTrace(dailyTr),
+                guidance: "若日常流量也显示你的住宅 IP，说明你可能误切了「全局模式」或把住宅节点选到了日常 Proxies 组。",
+                fixAction: .openClashVerge
+            ))
+        } else {
+            items.append(CheckItem(
+                id: "live_skip",
+                category: .liveTrace,
+                title: "实时双轨出口实测（Claude / ChatGPT / 日常分流）",
+                status: .fail,
+                detail: portAlive ? "未配置静态住宅 IP，无法校验出口" : "Clash 端口 \(cPort) 未启动，跳过实时测速",
+                guidance: "先完成 Clash 配置并启动 Clash Verge Rev，再点击「重新全量自检」。",
+                fixAction: .applyClashConfig
+            ))
+        }
+
+        // --- Category 5: Claude CLI Dual-Layer Kill Switch ---
+        let whichOut = runShell("which claude 2>/dev/null").stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        let whichOk = whichOut == wrapperPath
+        items.append(CheckItem(
+            id: "claude_wrapper_path",
+            category: .claudeGuard,
+            title: "外层硬熔断脚本 ~/.local/bin/claude 排在 PATH 第一顺位",
+            status: whichOk ? .pass : .fail,
+            detail: whichOut.isEmpty ? "未检测到 claude 命令" : "当前命中: \(whichOut)",
+            guidance: "点击「部署硬熔断」自动生成防崩溃包装脚本并把 ~/.local/bin 写入 ~/.zshrc 最前。",
+            fixAction: .applyClaudeGuard
+        ))
+
+        let lsFlags = fm.fileExists(atPath: wrapperPath) ? run("/bin/ls", ["-laO", wrapperPath]).stdout.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        let lockOk = lsFlags.contains("uchg") && lsFlags.contains("-r-xr-xr-x")
+        items.append(CheckItem(
+            id: "claude_wrapper_lock",
+            category: .claudeGuard,
+            title: "外层包装脚本已加 macOS 防覆盖锁（uchg）",
+            status: lockOk ? .pass : .fail,
+            detail: lockOk ? "已锁定 (-r-xr-xr-x uchg)，防官方安装器误覆盖" : (fm.fileExists(atPath: wrapperPath) ? "脚本存在但未上 uchg 防覆盖锁" : "包装脚本尚未创建"),
+            guidance: "点击「部署硬熔断」自动加锁（chmod 555 + chflags uchg）。",
+            fixAction: .applyClaudeGuard
+        ))
+
+        let settingsRes = checkSettingsJson(clashPort: cPort, expectedTZ: config.timezone)
+        items.append(CheckItem(
+            id: "claude_settings_env",
+            category: .claudeGuard,
+            title: "内层 ~/.claude/settings.json 环境变量完好且无中转残留",
+            status: settingsRes.ok ? .pass : .fail,
+            detail: settingsRes.detail,
+            guidance: "确保包含 TZ、LANG、7897 代理与 NO_PROXY，且清理残留的 ANTHROPIC_BASE_URL / AUTH_TOKEN。",
+            fixAction: .applyClaudeGuard
+        ))
+
+        let authStatus = checkClaudeAuth()
+        items.append(CheckItem(
+            id: "claude_auth",
+            category: .claudeGuard,
+            title: "Claude CLI 官方登录态（firstParty）",
+            status: authStatus.status,
+            detail: authStatus.detail,
+            guidance: "首次登录请在终端运行 BROWSER=echo claude auth login --claudeai，将链接复制到 RoxyBrowser 授权，切勿在主力 Chrome 授权。",
+            fixAction: nil
+        ))
+
+        // --- Category 6: Hygiene & Isolation ---
+        let kcOut = run("/usr/bin/security", ["dump-keychain"]).stdout
+        let hasOldSafe = kcOut.contains("Claude Safe Storage")
+        items.append(CheckItem(
+            id: "hygiene_keychain",
+            category: .hygiene,
+            title: "macOS 本地钥匙串无旧 Claude 桌面端残留（Claude Safe Storage）",
+            status: !hasOldSafe ? .pass : .fail,
+            detail: hasOldSafe ? "检测到旧的 Claude Safe Storage 条目" : "干净（无旧桌面端钥匙串残留）",
+            guidance: "点击右侧按钮安全删除旧的 Claude Safe Storage（不会影响现用 CLI 登录态）。",
+            fixAction: .cleanOldKeychain
+        ))
+
+        let cachesDir = "\(homeDir)/Library/Caches"
+        let oldCaches = ((try? fm.contentsOfDirectory(atPath: cachesDir)) ?? []).filter { $0.hasPrefix("com.anthropic.claudefordesktop") }
+        items.append(CheckItem(
+            id: "hygiene_cache",
+            category: .hygiene,
+            title: "本机无旧 Claude Desktop 缓存残留",
+            status: oldCaches.isEmpty ? .pass : .fail,
+            detail: oldCaches.isEmpty ? "干净（无旧桌面端缓存）" : "发现残留: \(oldCaches.joined(separator: ", "))",
+            guidance: "点击右侧按钮一键清理旧桌面端缓存目录。",
+            fixAction: .cleanDesktopCache
+        ))
+
+        return items
+    }
+
+    // MARK: - Helpers for Inspection
+    static func isPortOpen(_ host: String, port: String) -> Bool {
+        run("/usr/bin/nc", ["-z", "-G", "1", host, port], timeout: 3).code == 0
+    }
+
+    static func traceEndpoint(_ url: String, clashPort: String) -> [String: String] {
+        let res = run("/usr/bin/curl", ["-sS", "--max-time", "8", "-x", "http://127.0.0.1:\(clashPort)", url], timeout: 10)
+        guard res.code == 0 else { return ["err": res.stderr.trimmingCharacters(in: .whitespacesAndNewlines)] }
+        var dict: [String: String] = [:]
+        for line in res.stdout.components(separatedBy: .newlines) {
+            let parts = line.split(separator: "=", maxSplits: 1).map(String.init)
+            if parts.count == 2 { dict[parts[0]] = parts[1] }
+        }
+        return dict
+    }
+
+    static func formatTrace(_ kv: [String: String]) -> String {
+        if let err = kv["err"], !err.isEmpty { return "连接失败: \(err.prefix(80))" }
+        let ip = kv["ip"] ?? "未知"
+        let loc = kv["loc"] ?? "?"
+        let colo = kv["colo"] ?? "?"
+        return "ip=\(ip) · loc=\(loc) · colo=\(colo)"
+    }
+
+    static func checkMetaCubeXLocal(yamlTxt: String) -> (ok: Bool, detail: String) {
+        let fm = FileManager.default
+        let inYaml = ["ai_openai:", "ai_anthropic:", "ai_gemini:"].allSatisfy { yamlTxt.contains($0) }
+        var sizes: [String] = []
+        var filesOk = true
+        for src in metaCubeXSources {
+            let p = "\(rulesetDir)/\(src.filename)"
+            if let attr = try? fm.attributesOfItem(atPath: p), let sz = attr[.size] as? Int, sz > 0 {
+                sizes.append("\(src.filename)(\(sz)B)")
+            } else {
+                filesOk = false
+                sizes.append("\(src.filename)(缺失)")
+            }
+        }
+        return (inYaml && filesOk, sizes.joined(separator: " · "))
+    }
+
+    static func checkSettingsJson(clashPort: String, expectedTZ: String) -> (ok: Bool, detail: String) {
+        guard let data = FileManager.default.contents(atPath: settingsJsonPath),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let env = obj["env"] as? [String: Any] else {
+            return (false, "未找到 ~/.claude/settings.json 或未配置 env")
+        }
+        let proxyURL = "http://127.0.0.1:\(clashPort)"
+        let required: [String: String] = [
+            "TZ": expectedTZ,
+            "LANG": "en_US.UTF-8",
+            "HTTP_PROXY": proxyURL,
+            "HTTPS_PROXY": proxyURL,
+            "ALL_PROXY": proxyURL
+        ]
+        var missing: [String] = []
+        for (k, v) in required {
+            if (env[k] as? String) != v { missing.append(k) }
+        }
+        let hasRelay = env["ANTHROPIC_BASE_URL"] != nil || env["ANTHROPIC_AUTH_TOKEN"] != nil
+        if hasRelay { missing.append("含中转站残留") }
+        if missing.isEmpty {
+            return (true, "6 项防漏变量完好（TZ=\(expectedTZ) · 代理 :\(clashPort) · 无中转残留）")
+        }
+        return (false, "异常/缺失项: \(missing.joined(separator: ", "))")
+    }
+
+    static func checkClaudeAuth() -> (status: CheckStatus, detail: String) {
+        let bin = FileManager.default.isExecutableFile(atPath: wrapperPath) ? wrapperPath : detectRealClaudeBinary()
+        guard FileManager.default.isExecutableFile(atPath: bin) else {
+            return (.warn, "本机尚未安装 Claude Code CLI（如仅用网页版可忽略）")
+        }
+        let res = run(bin, ["auth", "status"], timeout: 8)
+        guard res.code == 0, let data = res.stdout.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return (.warn, "尚未登录 Claude CLI（或 Clash 未运行触发了熔断拦截）")
+        }
+        let loggedIn = json["loggedIn"] as? Bool ?? false
+        let provider = json["apiProvider"] as? String ?? "unknown"
+        let plan = json["planTier"] as? String ?? "free"
+        if loggedIn && provider == "firstParty" {
+            return (.pass, "已登录官方账号 · plan=\(plan) · provider=\(provider)")
+        }
+        return (.warn, "未登录官方号（loggedIn=\(loggedIn), provider=\(provider)）")
+    }
+
+    // MARK: - Backup & Rollback
+    static func createBackup() -> String? {
+        let fm = FileManager.default
+        let fmt = DateFormatter()
+        fmt.dateFormat = "yyyyMMdd-HHmmss"
+        let stamp = fmt.string(from: Date())
+        let dir = "\(backupRoot)/\(stamp)"
+        do {
+            try fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            let targets: [(src: String, name: String)] = [
+                (scriptJsPath, "Script.js"),
+                (clashConfigPath, "config.yaml"),
+                (wrapperPath, "claude_wrapper"),
+                (settingsJsonPath, "settings.json"),
+                ("\(homeDir)/.zshrc", "zshrc")
+            ]
+            for t in targets where fm.fileExists(atPath: t.src) {
+                try? fm.copyItem(atPath: t.src, toPath: "\(dir)/\(t.name)")
+            }
+            return stamp
+        } catch {
+            return nil
+        }
+    }
+
+    static func listBackups() -> [String] {
+        let fm = FileManager.default
+        guard let list = try? fm.contentsOfDirectory(atPath: backupRoot) else { return [] }
+        return list.filter { !$0.hasPrefix(".") }.sorted(by: >)
+    }
+
+    static func restoreLatestBackup() -> Result<String, Error> {
+        let backups = listBackups()
+        guard let latest = backups.first else {
+            return .failure(NSError(domain: "AIHydraGuard", code: 10, userInfo: [NSLocalizedDescriptionKey: "没有可还原的备份记录"]))
+        }
+        let dir = "\(backupRoot)/\(latest)"
+        let fm = FileManager.default
+        // Unlock wrapper before restoring
+        _ = run("/usr/bin/chflags", ["nouchg", wrapperPath])
+        let pairs: [(name: String, dst: String)] = [
+            ("Script.js", scriptJsPath),
+            ("config.yaml", clashConfigPath),
+            ("claude_wrapper", wrapperPath),
+            ("settings.json", settingsJsonPath),
+            ("zshrc", "\(homeDir)/.zshrc")
+        ]
+        var restored: [String] = []
+        for p in pairs {
+            let src = "\(dir)/\(p.name)"
+            if fm.fileExists(atPath: src) {
+                try? fm.removeItem(atPath: p.dst)
+                try? fm.copyItem(atPath: src, toPath: p.dst)
+                restored.append(p.name)
+            }
+        }
+        if fm.fileExists(atPath: wrapperPath) {
+            _ = run("/bin/chmod", ["555", wrapperPath])
+            _ = run("/usr/bin/chflags", ["uchg", wrapperPath])
+        }
+        return .success("已从备份 \(latest) 还原：\(restored.joined(separator: ", "))")
+    }
+
+    // MARK: - Actions (Apply Configs & Fixes)
+    static func applyClashConfig(config: ISPConfig) -> Result<String, Error> {
+        guard config.isISPComplete else {
+            return .failure(NSError(domain: "AIHydraGuard", code: 20, userInfo: [NSLocalizedDescriptionKey: "请先完整填写静态住宅 IP、端口、用户名和密码"]))
+        }
+        let portNum = Int(config.port.trimmingCharacters(in: .whitespaces)) ?? 12324
+        if portNum == 12323 {
+            return .failure(NSError(domain: "AIHydraGuard", code: 21, userInfo: [NSLocalizedDescriptionKey: "已拦截：请使用 SOCKS5 端口（如 12324），不要使用 IPRoyal 的 HTTP 12323 端口"]))
+        }
+        _ = createBackup()
+
+        let fm = FileManager.default
+        let profilesDir = "\(clashDir)/profiles"
+        do {
+            try fm.createDirectory(atPath: profilesDir, withIntermediateDirectories: true)
+            let js = generateScriptJS(server: config.server.trimmingCharacters(in: .whitespaces),
+                                      port: portNum,
+                                      username: config.username.trimmingCharacters(in: .whitespaces),
+                                      password: config.password.trimmingCharacters(in: .whitespaces))
+            try js.write(toFile: scriptJsPath, atomically: true, encoding: .utf8)
+
+            // Patch config.yaml ipv6: false and stack: mixed if present
+            if var cfgTxt = try? String(contentsOfFile: clashConfigPath, encoding: .utf8) {
+                cfgTxt = cfgTxt.replacingOccurrences(of: #"(?m)^ipv6:\s*true\b"#, with: "ipv6: false", options: .regularExpression)
+                cfgTxt = cfgTxt.replacingOccurrences(of: #"(?m)^(\s*)stack:\s*gvisor\b"#, with: "$1stack: mixed", options: .regularExpression)
+                try cfgTxt.write(toFile: clashConfigPath, atomically: true, encoding: .utf8)
+            }
+            return .success("已写入 Clash 全局扩展脚本 Script.js 与 config.yaml（已自动备份旧配置）")
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    static func generateScriptJS(server: String, port: Int, username: String, password: String) -> String {
+        let escServer = jsEscape(server)
+        let escUser = jsEscape(username)
+        let escPass = jsEscape(password)
+        return """
+/**
+ * Generated by AI Hydra Guard (AI 九头蛇守卫)
+ * - 独享美国静态住宅链式代理（🤖 AI 组严格仅保留 [静态住宅, REJECT]，绝不直连）
+ * - 自动订阅 MetaCubeX 官方每日更新的 OpenAI / Anthropic / Google Gemini(含Antigravity) 规则集
+ * - 关闭 IPv6 + TUN mixed 栈 + tcp-concurrent + keep-alive + AI QUIC(UDP 443) 快速回落
+ */
+
+function main(config, profileName) {
+  // 1. 关闭 IPv6（防止双栈 Wi-Fi / 5G 热点旁路泄露）
+  config["ipv6"] = false;
+  if (config.dns && typeof config.dns === "object") {
+    config.dns.ipv6 = false;
+  }
+
+  // 2. Mac 满血性能调优（内核态 mixed 栈 + 并发竞速 + 长连接保活）
+  config["tcp-concurrent"] = true;
+  config["keep-alive-interval"] = 15;
+  config["keep-alive-idle"] = 60;
+  if (config.tun && typeof config.tun === "object") {
+    config.tun.stack = "mixed";
+  }
+
+  const aiGroupName = "🤖 AI（GPT / Claude / Gemini）";
+  const relayGroupName = "🤖 AI · 前置中继（连IPRoyal）";
+
+  const usExit = {
+    "name": "🇺🇸 美国静态住宅 · IPRoyal",
+    "type": "socks5",
+    "server": "\(escServer)",
+    "port": \(port),
+    "username": "\(escUser)",
+    "password": "\(escPass)",
+    "udp": true,
+    "dialer-proxy": relayGroupName
+  };
+
+  const baseUpstreams = (config.proxies || [])
+    .filter(p => p.name !== usExit.name && !/Traffic:|Expire:|剩余|到期|套餐|官网/i.test(p.name))
+    .map(p => p.name);
+
+  // 自动锁定 1 个美国主前置 + 1 个日本备用前置（无美/日节点时自动取前 2 个兜底）
+  const usNodes = baseUpstreams.filter(n => /美国|USA|\\bUS\\b|🇺🇸/i.test(n));
+  const jpNodes = baseUpstreams.filter(n => /日本|JPN|\\bJP\\b|🇯🇵/i.test(n));
+  const picked = [...usNodes.slice(0, 1), ...jpNodes.slice(0, 1)];
+  const usUpstreams = picked.length > 0 ? [...new Set(picked)] : baseUpstreams.slice(0, 2);
+
+  config.proxies = [
+    ...(config.proxies || []).filter(p => p.name !== usExit.name),
+    usExit
+  ];
+
+  const oldRelays = new Set(["美国住宅前置中继", "菲律宾前置中继", relayGroupName]);
+  config["proxy-groups"] = (config["proxy-groups"] || []).filter(g => !oldRelays.has(g.name));
+
+  let aiIdx = -1;
+  for (let i = 0; i < config["proxy-groups"].length; i++) {
+    const group = config["proxy-groups"][i];
+    if (group.name === "OpenAI" || group.name === aiGroupName) {
+      group.name = aiGroupName;
+      group.proxies = [usExit.name, "REJECT"];
+      aiIdx = i;
+    } else if (group.name === "Proxies") {
+      group.proxies = [...new Set([...(group.proxies || []), usExit.name])];
+    }
+    if (Array.isArray(group.proxies)) {
+      group.proxies = group.proxies.map(p => (p === "OpenAI" ? aiGroupName : p));
+    }
+  }
+
+  if (aiIdx === -1) {
+    config["proxy-groups"].unshift({
+      name: aiGroupName,
+      type: "select",
+      proxies: [usExit.name, "REJECT"]
+    });
+    aiIdx = 0;
+  }
+
+  config["proxy-groups"].splice(aiIdx + 1, 0, {
+    name: relayGroupName,
+    type: "select",
+    proxies: usUpstreams
+  });
+
+  // MetaCubeX 官方每日自动更新 .mrs 二进制规则集
+  config["rule-providers"] = {
+    ...(config["rule-providers"] || {}),
+    ai_openai: {
+      type: "http",
+      behavior: "domain",
+      format: "mrs",
+      url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/openai.mrs",
+      path: "./ruleset/ai_openai.mrs",
+      interval: 86400
+    },
+    ai_anthropic: {
+      type: "http",
+      behavior: "domain",
+      format: "mrs",
+      url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/anthropic.mrs",
+      path: "./ruleset/ai_anthropic.mrs",
+      interval: 86400
+    },
+    ai_gemini: {
+      type: "http",
+      behavior: "domain",
+      format: "mrs",
+      url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/google-gemini.mrs",
+      path: "./ruleset/ai_gemini.mrs",
+      interval: 86400
+    }
+  };
+
+  const localGuardRules = [
+    "DOMAIN-SUFFIX,local,DIRECT",
+    "IP-CIDR,127.0.0.0/8,DIRECT,no-resolve",
+    "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
+    "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
+    "IP-CIDR,172.16.0.0/12,DIRECT,no-resolve",
+    "IP-CIDR6,::1/128,DIRECT,no-resolve"
+  ];
+
+  const aiRules = [
+    // 拦截 AI 域名 QUIC (UDP 443)，1ms 自动回落稳定 TCP HTTP/2
+    "AND,((NETWORK,UDP),(DST-PORT,443),(RULE-SET,ai_openai)),REJECT",
+    "AND,((NETWORK,UDP),(DST-PORT,443),(RULE-SET,ai_anthropic)),REJECT",
+    "AND,((NETWORK,UDP),(DST-PORT,443),(RULE-SET,ai_gemini)),REJECT",
+    `RULE-SET,ai_openai,${aiGroupName}`,
+    `RULE-SET,ai_anthropic,${aiGroupName}`,
+    `RULE-SET,ai_gemini,${aiGroupName}`,
+    `DOMAIN,openai-api.arkoselabs.com,${aiGroupName}`,
+    `DOMAIN-SUFFIX,client-api.arkoselabs.com,${aiGroupName}`,
+    `DOMAIN-SUFFIX,daily-cloudcode-pa.sandbox.googleapis.com,${aiGroupName}`,
+    `DOMAIN-SUFFIX,autopush-cloudcode-pa.sandbox.googleapis.com,${aiGroupName}`,
+    `DOMAIN-SUFFIX,withpersona.com,${aiGroupName}`,
+    `DOMAIN-SUFFIX,persona.com,${aiGroupName}`,
+    `IP-CIDR,160.79.104.0/23,${aiGroupName},no-resolve`,
+    `IP-CIDR,153.61.224.0/22,${aiGroupName},no-resolve`,
+    `IP-CIDR6,2607:6bc0::/48,${aiGroupName},no-resolve`,
+    `PROCESS-NAME,ChatGPT,${aiGroupName}`,
+    `PROCESS-NAME,Claude,${aiGroupName}`,
+    `PROCESS-NAME,Claude Helper,${aiGroupName}`,
+    `PROCESS-NAME,claude,${aiGroupName}`,
+    `PROCESS-NAME,claude.exe,${aiGroupName}`,
+    `PROCESS-NAME,Codex,${aiGroupName}`,
+    `PROCESS-NAME,Codex (Aperitif),${aiGroupName}`,
+    `PROCESS-NAME,codex,${aiGroupName}`,
+    `PROCESS-NAME,Gemini,${aiGroupName}`
+  ];
+
+  const existingRules = (config.rules || []).map(r =>
+    r.replace(/,OpenAI(,|$)/, `,${aiGroupName}$1`)
+  );
+  const topRules = [...localGuardRules, ...aiRules];
+  const topRuleSet = new Set(topRules);
+  config.rules = [...topRules, ...existingRules.filter(r => !topRuleSet.has(r))];
+
+  return config;
+}
+"""
+    }
+
+    static func applyClaudeGuard(config: ISPConfig) -> Result<String, Error> {
+        _ = createBackup()
+        let fm = FileManager.default
+        let cPort = config.clashPort.trimmingCharacters(in: .whitespaces).isEmpty ? "7897" : config.clashPort.trimmingCharacters(in: .whitespaces)
+        let tz = config.timezone.trimmingCharacters(in: .whitespaces).isEmpty ? "America/Los_Angeles" : config.timezone.trimmingCharacters(in: .whitespaces)
+        let realBin = config.realClaudePath.trimmingCharacters(in: .whitespaces)
+        guard !realBin.isEmpty && realBin != wrapperPath else {
+            return .failure(NSError(domain: "AIHydraGuard", code: 30, userInfo: [NSLocalizedDescriptionKey: "真实 claude 二进制路径无效（不能指向包装脚本自身）"]))
+        }
+
+        do {
+            // 1. Write ~/.local/bin/claude wrapper (unlock uchg first if locked)
+            let localBin = "\(homeDir)/.local/bin"
+            try fm.createDirectory(atPath: localBin, withIntermediateDirectories: true)
+            if fm.fileExists(atPath: wrapperPath) {
+                _ = run("/usr/bin/chflags", ["nouchg", wrapperPath])
+                _ = run("/bin/chmod", ["644", wrapperPath])
+            }
+            let script = """
+#!/bin/sh
+# Hard kill-switch by AI Hydra Guard: refuse to launch if Clash (127.0.0.1:\(cPort)) is not listening
+if ! /usr/bin/nc -z -G 1 127.0.0.1 \(cPort) >/dev/null 2>&1; then
+  echo "ERROR: Clash Verge (127.0.0.1:\(cPort)) is not running. Aborting claude to prevent direct IP leak." >&2
+  exit 1
+fi
+
+export TZ="\(tz)"
+export LANG="en_US.UTF-8"
+export HTTP_PROXY="http://127.0.0.1:\(cPort)"
+export HTTPS_PROXY="http://127.0.0.1:\(cPort)"
+export ALL_PROXY="http://127.0.0.1:\(cPort)"
+export http_proxy="http://127.0.0.1:\(cPort)"
+export https_proxy="http://127.0.0.1:\(cPort)"
+export all_proxy="http://127.0.0.1:\(cPort)"
+export NO_PROXY="localhost,127.0.0.1,::1,.local"
+export no_proxy="localhost,127.0.0.1,::1,.local"
+
+exec "\(realBin)" "$@"
+"""
+            try script.write(toFile: wrapperPath, atomically: true, encoding: .utf8)
+            _ = run("/bin/chmod", ["555", wrapperPath])
+            _ = run("/usr/bin/chflags", ["uchg", wrapperPath])
+
+            // 2. Merge env into ~/.claude/settings.json without touching MCP/skills/hooks
+            let claudeDir = "\(homeDir)/.claude"
+            try fm.createDirectory(atPath: claudeDir, withIntermediateDirectories: true)
+            var rootObj: [String: Any] = [:]
+            if let data = fm.contents(atPath: settingsJsonPath),
+               let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                rootObj = parsed
+            }
+            var envObj = (rootObj["env"] as? [String: Any]) ?? [:]
+            envObj["TZ"] = tz
+            envObj["LANG"] = "en_US.UTF-8"
+            envObj["HTTP_PROXY"] = "http://127.0.0.1:\(cPort)"
+            envObj["HTTPS_PROXY"] = "http://127.0.0.1:\(cPort)"
+            envObj["ALL_PROXY"] = "http://127.0.0.1:\(cPort)"
+            envObj["NO_PROXY"] = "localhost,127.0.0.1,::1,.local"
+            envObj.removeValue(forKey: "ANTHROPIC_BASE_URL")
+            envObj.removeValue(forKey: "ANTHROPIC_AUTH_TOKEN")
+            rootObj["env"] = envObj
+
+            let outData = try JSONSerialization.data(withJSONObject: rootObj, options: [.prettyPrinted, .sortedKeys])
+            try outData.write(to: URL(fileURLWithPath: settingsJsonPath), options: .atomic)
+
+            // 3. Ensure ~/.local/bin is prioritized in ~/.zshrc and ~/.zprofile
+            let pathLine = "export PATH=\"$HOME/.local/bin:$PATH\""
+            for rc in ["\(homeDir)/.zshrc", "\(homeDir)/.zprofile"] {
+                let existing = (try? String(contentsOfFile: rc, encoding: .utf8)) ?? ""
+                let tailLines = existing.components(separatedBy: .newlines).suffix(5).joined(separator: "\n")
+                if !tailLines.contains(".local/bin:$PATH") {
+                    let appended = existing + (existing.hasSuffix("\n") || existing.isEmpty ? "" : "\n") + "\n# Added by AI Hydra Guard\n\(pathLine)\n"
+                    try appended.write(toFile: rc, atomically: true, encoding: .utf8)
+                }
+            }
+
+            return .success("已部署双层硬熔断（~/.local/bin/claude 已加 uchg 锁 + settings.json 已合并）")
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    static func syncMetaCubeX(clashPort: String) -> Result<String, Error> {
+        let fm = FileManager.default
+        try? fm.createDirectory(atPath: rulesetDir, withIntermediateDirectories: true)
+        var notes: [String] = []
+        var anyUpdated = false
+        for src in metaCubeXSources {
+            var args = ["-fsSL", "--max-time", "12"]
+            if isPortOpen("127.0.0.1", port: clashPort) {
+                args += ["-x", "http://127.0.0.1:\(clashPort)"]
+            }
+            args.append(src.url)
+            let tmpPath = "\(rulesetDir)/.\(src.filename).tmp"
+            args += ["-o", tmpPath]
+            let r = run("/usr/bin/curl", args, timeout: 15)
+            guard r.code == 0, let remoteData = fm.contents(atPath: tmpPath), !remoteData.isEmpty else {
+                try? fm.removeItem(atPath: tmpPath)
+                return .failure(NSError(domain: "AIHydraGuard", code: 40, userInfo: [NSLocalizedDescriptionKey: "拉取 \(src.filename) 失败，请检查 Clash 连通性"]))
+            }
+            let dst = "\(rulesetDir)/\(src.filename)"
+            let localData = fm.contents(atPath: dst)
+            if localData != remoteData {
+                try? fm.removeItem(atPath: dst)
+                try? fm.moveItem(atPath: tmpPath, toPath: dst)
+                anyUpdated = true
+                notes.append("\(src.filename):已更新(\(remoteData.count)B)")
+            } else {
+                try? fm.removeItem(atPath: tmpPath)
+                notes.append("\(src.filename):已是最新(\(remoteData.count)B)")
+            }
+        }
+        return .success(notes.joined(separator: " · ") + (anyUpdated ? "（建议重载 Clash 生效）" : ""))
+    }
+
+    static func disableWifiIPv6(service: String) -> Result<String, Error> {
+        let r = run("/usr/sbin/networksetup", ["-setv6off", service], timeout: 8)
+        if r.code == 0 {
+            return .success("已关闭 \(service) 的 IPv6")
+        }
+        // Fallback: native macOS admin privilege prompt via osascript
+        let safeSvc = service.replacingOccurrences(of: "\"", with: "\\\"")
+        let osa = run("/usr/bin/osascript", ["-e", "do shell script \"/usr/sbin/networksetup -setv6off '\(safeSvc)'\" with administrator privileges"], timeout: 30)
+        if osa.code == 0 {
+            return .success("已通过管理员授权关闭 \(service) 的 IPv6")
+        }
+        return .failure(NSError(domain: "AIHydraGuard", code: 50, userInfo: [NSLocalizedDescriptionKey: osa.stderr.isEmpty ? "关闭 IPv6 被取消或失败" : osa.stderr]))
+    }
+
+    static func reloadClashVerge(clashPort: String) -> Result<String, Error> {
+        _ = run("/usr/bin/osascript", ["-e", "tell application \"Clash Verge\" to quit"], timeout: 6)
+        for _ in 0..<20 {
+            if run("/usr/bin/pgrep", ["-x", "clash-verge"]).stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { break }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        _ = run("/usr/bin/open", ["-g", "-a", "Clash Verge"], timeout: 6)
+        for _ in 0..<25 {
+            if isPortOpen("127.0.0.1", port: clashPort) { break }
+            Thread.sleep(forTimeInterval: 0.35)
+        }
+        Thread.sleep(forTimeInterval: 1.0)
+        return isPortOpen("127.0.0.1", port: clashPort)
+            ? .success("Clash Verge Rev 已重载并恢复端口 \(clashPort)")
+            : .failure(NSError(domain: "AIHydraGuard", code: 60, userInfo: [NSLocalizedDescriptionKey: "Clash Verge Rev 重载后端口 \(clashPort) 未就绪，请手动查看 Clash 界面"]))
+    }
+
+    static func openClashVerge() {
+        _ = run("/usr/bin/open", ["-a", "Clash Verge"], timeout: 5)
+    }
+
+    static func cleanOldKeychain() -> Result<String, Error> {
+        let r = run("/usr/bin/security", ["delete-generic-password", "-s", "Claude Safe Storage"], timeout: 8)
+        if r.code == 0 {
+            return .success("已删除旧的 Claude Safe Storage 钥匙串条目（未动现用 CLI 登录态）")
+        }
+        return .success("钥匙串中已无 Claude Safe Storage 残留")
+    }
+
+    static func cleanDesktopCache() -> Result<String, Error> {
+        let fm = FileManager.default
+        let cachesDir = "\(homeDir)/Library/Caches"
+        let items = ((try? fm.contentsOfDirectory(atPath: cachesDir)) ?? []).filter { $0.hasPrefix("com.anthropic.claudefordesktop") }
+        for item in items {
+            try? fm.removeItem(atPath: "\(cachesDir)/\(item)")
+        }
+        return .success(items.isEmpty ? "无旧桌面端缓存需要清理" : "已清理 \(items.count) 个旧桌面端缓存目录")
+    }
+
+    // MARK: - Regex Utilities
+    static func regexMatch(_ pattern: String, in text: String) -> Bool {
+        (try? NSRegularExpression(pattern: pattern))?.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+    }
+
+    static func firstCapture(_ pattern: String, in text: String) -> String? {
+        guard let re = try? NSRegularExpression(pattern: pattern),
+              let m = re.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              m.numberOfRanges > 1,
+              let r = Range(m.range(at: 1), in: text) else { return nil }
+        return String(text[r])
+    }
+
+    static func allCaptures(_ pattern: String, in text: String) -> [String] {
+        guard let re = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let matches = re.matches(in: text, range: NSRange(text.startIndex..., in: text))
+        return matches.compactMap { m in
+            guard m.numberOfRanges > 1, let r = Range(m.range(at: 1), in: text) else { return nil }
+            return String(text[r])
+        }
+    }
+
+    static func jsEscape(_ s: String) -> String {
+        s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+    }
+}

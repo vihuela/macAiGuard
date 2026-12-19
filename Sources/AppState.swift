@@ -1,0 +1,257 @@
+import Foundation
+import SwiftUI
+import AppKit
+
+@MainActor
+final class AppState: ObservableObject {
+    @Published var config: ISPConfig = ISPConfig()
+    @Published var quickPasteLine: String = ""
+    @Published var geoInfo: IPGeoInfo? = nil
+    @Published var items: [CheckItem] = []
+    @Published var isScanning: Bool = false
+    @Published var isApplying: Bool = false
+    @Published var statusBanner: String = "正在自动扫描本机已有配置..."
+    @Published var bannerIsError: Bool = false
+    @Published var backups: [String] = []
+    @Published var filterMode: FilterMode = .all
+    @Published var showPassword: Bool = false
+    @Published var showAdvanced: Bool = false
+
+    enum FilterMode: String, CaseIterable, Identifiable {
+        case all = "全部"
+        case issues = "待处理"
+        case passed = "已通过"
+        var id: String { rawValue }
+    }
+
+    var passCount: Int { items.filter { $0.status == .pass }.count }
+    var failCount: Int { items.filter { $0.status == .fail }.count }
+    var warnCount: Int { items.filter { $0.status == .warn }.count }
+
+    var filteredItems: [CheckItem] {
+        switch filterMode {
+        case .all: return items
+        case .issues: return items.filter { $0.status == .fail || $0.status == .warn }
+        case .passed: return items.filter { $0.status == .pass }
+        }
+    }
+
+    func bootstrap() {
+        let detected = SystemEngine.detectCurrentConfig()
+        self.config = detected
+        self.backups = SystemEngine.listBackups()
+        runFullScan()
+        if !detected.server.isEmpty {
+            lookupGeo()
+        }
+    }
+
+    func parseQuickPaste() {
+        guard let parsed = SystemEngine.parseProxyLine(quickPasteLine) else {
+            setBanner("无法识别粘贴格式，请粘贴 HOST:PORT:USER:PASS 或 socks5://user:pass@host:port", isError: true)
+            return
+        }
+        config.server = parsed.server
+        config.port = parsed.port
+        config.username = parsed.user
+        config.password = parsed.pass
+        quickPasteLine = ""
+        if parsed.warnedHTTPPort {
+            setBanner("已自动解析，并检测到 12323 (HTTP) 端口 —— 已自动校正为稳健的 12324 (SOCKS5) 端口！", isError: false)
+        } else {
+            setBanner("已自动解析静态住宅代理信息（\(parsed.server):\(parsed.port)）", isError: false)
+        }
+        lookupGeo()
+    }
+
+    func lookupGeo() {
+        let ip = config.server.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cPort = config.clashPort
+        guard !ip.isEmpty else {
+            setBanner("请先填写静态住宅 IP 地址", isError: true)
+            return
+        }
+        Task.detached {
+            let res = SystemEngine.lookupIPGeo(ip, clashPort: cPort)
+            await MainActor.run {
+                switch res {
+                case .success(let info):
+                    self.geoInfo = info
+                    if !info.timezone.isEmpty {
+                        self.config.timezone = info.timezone
+                    }
+                    let cleanTag = info.isCleanResidential ? "非机房/无代理标记" : "注意：库标为机房或代理段"
+                    self.setBanner("IP 归属地识别成功：\(info.city), \(info.regionName) · 已自动对齐时区 \(info.timezone)（\(cleanTag)）", isError: !info.isCleanResidential)
+                case .failure(let err):
+                    self.setBanner("IP 归属地查询失败：\(err.localizedDescription)", isError: true)
+                }
+            }
+        }
+    }
+
+    func runFullScan() {
+        guard !isScanning else { return }
+        isScanning = true
+        setBanner("正在扫描 Clash、双轨出口、硬熔断与旧残留...", isError: false)
+        let currentCfg = config
+        Task.detached {
+            let scanned = SystemEngine.runAllChecks(config: currentCfg)
+            let bks = SystemEngine.listBackups()
+            await MainActor.run {
+                self.items = scanned
+                self.backups = bks
+                self.isScanning = false
+                let fails = scanned.filter { $0.status == .fail }.count
+                let warns = scanned.filter { $0.status == .warn }.count
+                if fails == 0 && warns == 0 {
+                    self.setBanner("全量自检完成：\(scanned.count)/\(scanned.count) 全部绿灯，环境非常健康！", isError: false)
+                } else {
+                    self.setBanner("自检完成：\(scanned.count - fails - warns)/\(scanned.count) 通过，\(fails) 项未配置（红灯），\(warns) 项可优化，可直接点右侧按钮修复。", isError: fails > 0)
+                }
+            }
+        }
+    }
+
+    func applyAll() {
+        guard !isApplying else { return }
+        guard config.isISPComplete else {
+            setBanner("请先在左侧完整填写静态住宅 IP、SOCKS5 端口、用户名和密码", isError: true)
+            return
+        }
+        isApplying = true
+        setBanner("正在自动备份原配置并依次部署整套防封链路...", isError: false)
+        let cfg = config
+        Task.detached {
+            var stepsLog: [String] = []
+
+            // 1. Apply Clash Script.js & config.yaml
+            switch SystemEngine.applyClashConfig(config: cfg) {
+            case .success(let msg): stepsLog.append(msg)
+            case .failure(let err):
+                await MainActor.run {
+                    self.isApplying = false
+                    self.setBanner("写入 Clash 配置失败：\(err.localizedDescription)", isError: true)
+                }
+                return
+            }
+
+            // 2. Apply Claude CLI dual-layer guard
+            switch SystemEngine.applyClaudeGuard(config: cfg) {
+            case .success(let msg): stepsLog.append(msg)
+            case .failure(let err): stepsLog.append("Claude 硬熔断跳过：\(err.localizedDescription)")
+            }
+
+            // 3. Disable Wi-Fi IPv6 if not already off
+            let v6Info = SystemEngine.run("/usr/sbin/networksetup", ["-getinfo", cfg.activeNetworkService]).stdout
+            if !v6Info.contains("IPv6: Off") {
+                switch SystemEngine.disableWifiIPv6(service: cfg.activeNetworkService) {
+                case .success(let msg): stepsLog.append(msg)
+                case .failure(let err): stepsLog.append("IPv6 未关闭：\(err.localizedDescription)")
+                }
+            }
+
+            // 4. Reload Clash Verge Rev
+            switch SystemEngine.reloadClashVerge(clashPort: cfg.clashPort) {
+            case .success(let msg): stepsLog.append(msg)
+            case .failure(let err): stepsLog.append("Clash 重载提示：\(err.localizedDescription)")
+            }
+
+            // 5. Sync MetaCubeX latest .mrs
+            _ = SystemEngine.syncMetaCubeX(clashPort: cfg.clashPort)
+
+            // 6. Re-scan everything
+            let scanned = SystemEngine.runAllChecks(config: cfg)
+            let bks = SystemEngine.listBackups()
+            let lastNote = stepsLog.last ?? "已完成"
+            await MainActor.run {
+                self.items = scanned
+                self.backups = bks
+                self.isApplying = false
+                let fails = scanned.filter { $0.status == .fail }.count
+                self.setBanner("一键配置完成（\(scanned.count - fails)/\(scanned.count) 通过）：" + lastNote, isError: fails > 0)
+            }
+        }
+    }
+
+    func executeFix(_ action: FixAction) {
+        guard !isApplying else { return }
+        if action == .openClashVerge {
+            SystemEngine.openClashVerge()
+            setBanner("已为你打开 Clash Verge Rev，调整后点击「重新全量自检」复核。", isError: false)
+            return
+        }
+        isApplying = true
+        let cfg = config
+        setBanner("正在执行：\(action.buttonTitle)...", isError: false)
+        Task.detached {
+            let result: Result<String, Error>
+            switch action {
+            case .applyClashConfig:
+                result = SystemEngine.applyClashConfig(config: cfg).flatMap { msg in
+                    switch SystemEngine.reloadClashVerge(clashPort: cfg.clashPort) {
+                    case .success: return .success(msg + "，并已重载 Clash")
+                    case .failure(let e): return .success(msg + "（请手动重载 Clash：\(e.localizedDescription)）")
+                    }
+                }
+            case .reloadClash:
+                result = SystemEngine.reloadClashVerge(clashPort: cfg.clashPort)
+            case .syncMetaCubeX:
+                result = SystemEngine.syncMetaCubeX(clashPort: cfg.clashPort)
+            case .disableWifiIPv6:
+                result = SystemEngine.disableWifiIPv6(service: cfg.activeNetworkService)
+            case .applyClaudeGuard:
+                result = SystemEngine.applyClaudeGuard(config: cfg)
+            case .cleanOldKeychain:
+                result = SystemEngine.cleanOldKeychain()
+            case .cleanDesktopCache:
+                result = SystemEngine.cleanDesktopCache()
+            case .openClashVerge:
+                result = .success("已打开 Clash")
+            }
+
+            let scanned = SystemEngine.runAllChecks(config: cfg)
+            let bks = SystemEngine.listBackups()
+            await MainActor.run {
+                self.items = scanned
+                self.backups = bks
+                self.isApplying = false
+                switch result {
+                case .success(let msg): self.setBanner(msg, isError: false)
+                case .failure(let err): self.setBanner(err.localizedDescription, isError: true)
+                }
+            }
+        }
+    }
+
+    func restoreBackup() {
+        guard !isApplying else { return }
+        isApplying = true
+        let cPort = config.clashPort
+        Task.detached {
+            let res = SystemEngine.restoreLatestBackup()
+            _ = SystemEngine.reloadClashVerge(clashPort: cPort)
+            let detected = SystemEngine.detectCurrentConfig()
+            let scanned = SystemEngine.runAllChecks(config: detected)
+            await MainActor.run {
+                self.config = detected
+                self.items = scanned
+                self.isApplying = false
+                switch res {
+                case .success(let msg): self.setBanner(msg, isError: false)
+                case .failure(let err): self.setBanner(err.localizedDescription, isError: true)
+                }
+            }
+        }
+    }
+
+    func copyText(_ text: String, label: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        setBanner("已复制\(label)到剪贴板", isError: false)
+    }
+
+    private func setBanner(_ text: String, isError: Bool) {
+        statusBanner = text
+        bannerIsError = isError
+    }
+}
