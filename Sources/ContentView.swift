@@ -399,7 +399,7 @@ struct ContentView: View {
                 .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75))
             }
 
-            // Pro / Plain-Language Mode Switcher (Default: Pro)
+            // Plain-Language (Default) / Pro Mode Switcher
             LiquidGlassSegmentedControl(
                 options: DisplayMode.allCases,
                 selection: $state.displayMode,
@@ -408,7 +408,7 @@ struct ContentView: View {
                 onSelect: { mode in state.setDisplayMode(mode) }
             )
             .frame(width: 126)
-            .help("专业模式展示全部网络与脚本参数；大白话模式翻译成通俗中文，隐藏复杂专业术语")
+            .help("默认大白话模式，通俗易懂；切到专业模式可查看全部网络与脚本底层参数")
 
             // Privacy Spoiler Toggle Pill
             Button(action: {
@@ -1263,7 +1263,7 @@ struct ContentView: View {
                 .lineLimit(1)
             Spacer()
 
-            Text("v2.1")
+            Text("v2.2")
                 .font(.system(size: 10.5, design: .monospaced))
                 .foregroundColor(.white.opacity(0.38))
 

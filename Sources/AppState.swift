@@ -16,12 +16,12 @@ final class AppState: ObservableObject {
     @Published var scanTotalCount: Int = 22
     @Published var activeScanCategory: CheckCategory? = nil
     @Published var isApplying: Bool = false
-    @Published var statusBanner: String = "正在自动扫描本机已有配置..."
+    @Published var statusBanner: String = "正在自动检查本机 AI 安全环境..."
     @Published var bannerIsError: Bool = false
     @Published var backups: [String] = []
     @Published var filterMode: FilterMode = .all
     @Published var sidebarTab: SidebarTab = .overview
-    @Published var displayMode: DisplayMode = .pro
+    @Published var displayMode: DisplayMode = .plain
     @Published var privacyMode: Bool = true
     @Published var revealedKeys: Set<String> = []
     @Published var showPassword: Bool = false
@@ -189,14 +189,14 @@ final class AppState: ObservableObject {
     }
 
     func runFullScan() {
-        guard !isScanning else { return }
+        guard !isScanning && !isApplying else { return }
         isScanning = true
         let placeholders = SystemEngine.makePlaceholderItems(config: config)
         self.items = placeholders
         self.scanCompletedCount = 0
         self.scanTotalCount = placeholders.count
         self.activeScanCategory = .clashCore
-        setBanner("正在逐项巡检 6 大模块（0/\(placeholders.count)）...", isError: false)
+        setBanner(isPlain ? "正在帮你逐项安全体检（0/\(placeholders.count)）..." : "正在逐项巡检 6 大模块（0/\(placeholders.count)）...", isError: false)
         let currentCfg = config
 
         Task.detached {
@@ -249,14 +249,14 @@ final class AppState: ObservableObject {
     }
 
     func applyAll() {
-        guard !isApplying else { return }
+        guard !isApplying && !isScanning else { return }
         guard config.isISPComplete else {
             sidebarTab = .setup
-            setBanner("请先在「首次 / 修改配置」页完整填写静态住宅 IP、SOCKS5 端口、用户名和密码", isError: true)
+            setBanner(isPlain ? "请先在左侧「填写 / 改专线」填好美国专属宽带的全部信息" : "请先在「首次 / 修改配置」页完整填写静态住宅 IP、SOCKS5 端口、用户名和密码", isError: true)
             return
         }
         isApplying = true
-        setBanner("正在自动备份原配置并依次部署整套防封链路...", isError: false)
+        setBanner(isPlain ? "正在先帮你留一份备份，然后自动配好防封保护..." : "正在自动备份原配置并依次部署整套防封链路...", isError: false)
         let cfg = config
         Task.detached {
             var stepsLog: [String] = []
@@ -293,35 +293,46 @@ final class AppState: ObservableObject {
 
             let scanned = SystemEngine.runAllChecks(config: cfg)
             let bks = SystemEngine.listBackups()
+            let ruleOv = SystemEngine.checkMetaCubeXRemote(clashPort: cfg.clashPort)
             let lastNote = stepsLog.last ?? "已完成"
             await MainActor.run {
                 self.items = scanned
+                self.scanCompletedCount = scanned.count
+                self.scanTotalCount = scanned.count
+                self.ruleOverview = ruleOv
                 self.backups = bks
                 self.isApplying = false
                 let fails = scanned.filter { $0.status == .fail }.count
                 if fails == 0 {
                     self.sidebarTab = .overview
                 }
-                self.setBanner("一键配置完成（\(scanned.count - fails)/\(scanned.count) 通过）：" + lastNote, isError: fails > 0)
+                self.refreshIPPurity()
+                self.setBanner(
+                    self.isPlain
+                        ? (fails == 0 ? "一键配置完成：全部项目已就绪，可以放心使用 AI！" : "配置完成，还有 \(fails) 项需要注意，可看右侧提示处理。")
+                        : ("一键配置完成（\(scanned.count - fails)/\(scanned.count) 通过）：" + lastNote),
+                    isError: fails > 0
+                )
             }
         }
     }
 
     func executeFix(_ action: FixAction) {
-        guard !isApplying else { return }
+        guard !isApplying && !isScanning else { return }
         if action == .openClashVerge {
             SystemEngine.openClashVerge()
-            setBanner("已为你打开 Clash Verge Rev，调整后点击「重新全量自检」复核。", isError: false)
+            setBanner(isPlain ? "已帮你打开 Clash Verge，调整完点右上角「再查一遍」即可。" : "已为你打开 Clash Verge Rev，调整后点击「重新全量自检」复核。", isError: false)
             return
         }
         if action == .applyClashConfig && !config.isISPComplete {
             sidebarTab = .setup
-            setBanner("请先在左侧「首次 / 修改配置」填写你的静态住宅代理信息，再点一键配置。", isError: true)
+            setBanner(isPlain ? "请先在左侧「填写 / 改专线」填好美国专属宽带信息，再点一键配好。" : "请先在左侧「首次 / 修改配置」填写你的静态住宅代理信息，再点一键配置。", isError: true)
             return
         }
         isApplying = true
         let cfg = config
-        setBanner("正在执行：\(action.buttonTitle)...", isError: false)
+        let actionLabel = PlainCopy.fixButtonTitle(action, mode: displayMode)
+        setBanner("正在执行：\(actionLabel)...", isError: false)
         Task.detached {
             let result: Result<String, Error>
             switch action {
@@ -350,8 +361,14 @@ final class AppState: ObservableObject {
 
             let scanned = SystemEngine.runAllChecks(config: cfg)
             let bks = SystemEngine.listBackups()
+            let updatedRuleOv: RuleSetOverview? = (action == .syncMetaCubeX || action == .applyClashConfig)
+                ? SystemEngine.checkMetaCubeXRemote(clashPort: cfg.clashPort)
+                : nil
             await MainActor.run {
                 self.items = scanned
+                self.scanCompletedCount = scanned.count
+                self.scanTotalCount = scanned.count
+                if let ov = updatedRuleOv { self.ruleOverview = ov }
                 self.backups = bks
                 self.isApplying = false
                 switch result {
@@ -363,18 +380,24 @@ final class AppState: ObservableObject {
     }
 
     func restoreBackup() {
-        guard !isApplying else { return }
+        guard !isApplying && !isScanning else { return }
         isApplying = true
         let cPort = config.clashPort
+        setBanner(isPlain ? "正在帮你还原到上一次备份的配置..." : "正在还原最近一次配置备份并重载 Clash...", isError: false)
         Task.detached {
             let res = SystemEngine.restoreLatestBackup()
             _ = SystemEngine.reloadClashVerge(clashPort: cPort)
             let detected = SystemEngine.detectCurrentConfig()
             let scanned = SystemEngine.runAllChecks(config: detected)
+            let ruleOv = SystemEngine.checkMetaCubeXRemote(clashPort: detected.clashPort)
             await MainActor.run {
                 self.config = detected
                 self.items = scanned
+                self.scanCompletedCount = scanned.count
+                self.scanTotalCount = scanned.count
+                self.ruleOverview = ruleOv
                 self.isApplying = false
+                if !detected.server.isEmpty { self.refreshIPPurity() }
                 switch res {
                 case .success(let msg): self.setBanner(msg, isError: false)
                 case .failure(let err): self.setBanner(err.localizedDescription, isError: true)

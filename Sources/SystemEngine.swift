@@ -65,7 +65,7 @@ enum SystemEngine {
         return RuleSetOverview(entries: list, checkedAt: df.string(from: Date()))
     }
 
-    // MARK: - Subprocess Helper
+    // MARK: - Subprocess Helper (Deadlock-Free Pipe Drain)
     static func run(_ executable: String, _ args: [String], timeout: TimeInterval = 12) -> ShellResult {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
@@ -82,17 +82,33 @@ enum SystemEngine {
             return ShellResult(code: -1, stdout: "", stderr: error.localizedDescription)
         }
 
+        // Drain stdout & stderr concurrently so >64KB outputs can NEVER deadlock the pipe buffer
+        let ioGroup = DispatchGroup()
+        var outData = Data()
+        var errData = Data()
+
+        ioGroup.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+            ioGroup.leave()
+        }
+        ioGroup.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+            ioGroup.leave()
+        }
+
         let deadline = Date().addingTimeInterval(timeout)
         while process.isRunning && Date() < deadline {
-            Thread.sleep(forTimeInterval: 0.05)
+            Thread.sleep(forTimeInterval: 0.04)
         }
         if process.isRunning {
             process.terminate()
-            return ShellResult(code: 124, stdout: "", stderr: "Timeout")
+            _ = ioGroup.wait(timeout: .now() + 0.5)
+            return ShellResult(code: 124, stdout: String(data: outData, encoding: .utf8) ?? "", stderr: "Timeout")
         }
 
-        let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
-        let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+        _ = ioGroup.wait(timeout: .now() + 2.0)
         return ShellResult(
             code: process.terminationStatus,
             stdout: String(data: outData, encoding: .utf8) ?? "",
@@ -112,8 +128,9 @@ enum SystemEngine {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
-        // Format 1: scheme://user:pass@host:port
-        if trimmed.contains("://"), let url = URL(string: trimmed), let host = url.host, let port = url.port {
+        // Format 1: scheme://user:pass@host:port (supports socks5, socks5h, http, https)
+        if trimmed.contains("://"), let url = URL(string: trimmed), let host = url.host, let port = url.port,
+           (1...65535).contains(port) {
             let user = url.user ?? ""
             let pass = url.password ?? ""
             let portStr = String(port)
@@ -122,10 +139,12 @@ enum SystemEngine {
         }
 
         // Format 2: host:port:user:pass
-        let parts = trimmed.split(separator: ":", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
-        if parts.count == 4, !parts[0].isEmpty, Int(parts[1]) != nil {
-            let warned = (parts[1] == "12323")
-            return (parts[0], warned ? "12324" : parts[1], parts[2], parts[3], warned)
+        let parts = trimmed.split(separator: ":", maxSplits: 3, omittingEmptySubsequences: false).map {
+            String($0).trimmingCharacters(in: .whitespaces)
+        }
+        if parts.count == 4, !parts[0].isEmpty, let portInt = Int(parts[1]), (1...65535).contains(portInt) {
+            let warned = (portInt == 12323)
+            return (parts[0], warned ? "12324" : String(portInt), parts[2], parts[3], warned)
         }
         return nil
     }
@@ -172,9 +191,9 @@ enum SystemEngine {
     }
 
     static func detectRealClaudeBinary() -> String {
-        // First inspect existing wrapper exec target if valid
+        // First inspect existing wrapper exec target if valid (supports both quoted & unquoted exec paths)
         if let wrapTxt = try? String(contentsOfFile: wrapperPath, encoding: .utf8),
-           let target = firstCapture(#"exec\s+([^\s"]+)\s+"\$@""#, in: wrapTxt),
+           let target = firstCapture(#"exec\s+"?([^"\s]+)"?\s+"\$@""#, in: wrapTxt),
            target != wrapperPath, FileManager.default.isExecutableFile(atPath: target) {
             return target
         }
@@ -453,7 +472,10 @@ enum SystemEngine {
             fixAction: .applyClashConfig
         ))
 
-        let iprBlk = firstCapture(#"(- [^\n]*dialer-proxy: 🤖 AI · 前置中继（连IPRoyal）[\s\S]{0,420})"#, in: yamlTxt) ?? ""
+        // Match the entire YAML proxy item regardless of key serialization order
+        let iprBlk = firstCapture(#"(?m)(^-\s+(?:(?!(?:^-\s+|\n\S))[\s\S])*?dialer-proxy:\s*🤖 AI · 前置中继（连IPRoyal）(?:(?!(?:^-\s+|\n\S))[\s\S])*)"#, in: yamlTxt)
+            ?? firstCapture(#"(- [^\n]*dialer-proxy: 🤖 AI · 前置中继（连IPRoyal）[\s\S]{0,420})"#, in: yamlTxt)
+            ?? ""
         let socksLocked = iprBlk.contains("type: socks5") && !iprBlk.contains("port: 12323")
         emit(CheckItem(
             id: "iproyal_socks5",
@@ -573,56 +595,67 @@ enum SystemEngine {
         }
 
         // --- Category 5: Claude CLI Dual-Layer Kill Switch ---
+        let realClaudeExists = fm.isExecutableFile(atPath: config.realClaudePath) || fm.isExecutableFile(atPath: detectRealClaudeBinary())
         let whichOut = runShell("which claude 2>/dev/null").stdout.trimmingCharacters(in: .whitespacesAndNewlines)
         let whichOk = whichOut == wrapperPath
         let displayWhich = whichOut.replacingOccurrences(of: homeDir, with: "~")
-        emit(CheckItem(
-            id: "claude_wrapper_path",
-            category: .claudeGuard,
-            title: "外层硬熔断脚本排在 PATH 第一顺位",
-            status: whichOk ? .pass : .fail,
-            detail: displayWhich.isEmpty ? "未检测到 claude 命令" : "命中: \(displayWhich)",
-            guidance: "点击「部署硬熔断」自动生成防崩溃包装脚本并把 ~/.local/bin 写入 ~/.zshrc 最前。",
-            fixAction: .applyClaudeGuard
-        ))
+        if !realClaudeExists && !fm.fileExists(atPath: wrapperPath) {
+            let notInstalledDetail = "本机未安装 Claude Code CLI（如仅用网页版可忽略）"
+            let notInstalledGuide = "仅在浏览器使用 Claude/ChatGPT/Gemini 时无需安装 CLI；如后续安装了 Claude Code 再点击一键加锁即可。"
+            emit(CheckItem(id: "claude_wrapper_path", category: .claudeGuard, title: "外层硬熔断脚本排在 PATH 第一顺位", status: .warn, detail: notInstalledDetail, guidance: notInstalledGuide, fixAction: nil))
+            emit(CheckItem(id: "claude_wrapper_lock", category: .claudeGuard, title: "外层包装脚本已加 macOS 防覆盖锁（uchg）", status: .warn, detail: notInstalledDetail, guidance: notInstalledGuide, fixAction: nil))
+            emit(CheckItem(id: "claude_settings_env", category: .claudeGuard, title: "内层 ~/.claude/settings.json 环境变量完好且无中转残留", status: .warn, detail: notInstalledDetail, guidance: notInstalledGuide, fixAction: nil))
+            emit(CheckItem(id: "claude_auth", category: .claudeGuard, title: "Claude CLI 官方登录态（firstParty）", status: .warn, detail: notInstalledDetail, guidance: notInstalledGuide, fixAction: nil))
+        } else {
+            emit(CheckItem(
+                id: "claude_wrapper_path",
+                category: .claudeGuard,
+                title: "外层硬熔断脚本排在 PATH 第一顺位",
+                status: whichOk ? .pass : .fail,
+                detail: displayWhich.isEmpty ? "未检测到 claude 命令" : "命中: \(displayWhich)",
+                guidance: "点击「部署硬熔断」自动生成防崩溃包装脚本并把 ~/.local/bin 写入 ~/.zshrc 最前。",
+                fixAction: .applyClaudeGuard
+            ))
 
-        let lsFlags = fm.fileExists(atPath: wrapperPath) ? run("/bin/ls", ["-laO", wrapperPath]).stdout.trimmingCharacters(in: .whitespacesAndNewlines) : ""
-        let lockOk = lsFlags.contains("uchg") && lsFlags.contains("-r-xr-xr-x")
-        emit(CheckItem(
-            id: "claude_wrapper_lock",
-            category: .claudeGuard,
-            title: "外层包装脚本已加 macOS 防覆盖锁（uchg）",
-            status: lockOk ? .pass : .fail,
-            detail: lockOk ? "已锁定 (-r-xr-xr-x uchg)，防官方安装器误覆盖" : (fm.fileExists(atPath: wrapperPath) ? "脚本存在但未上 uchg 防覆盖锁" : "包装脚本尚未创建"),
-            guidance: "点击「部署硬熔断」自动加锁（chmod 555 + chflags uchg）。",
-            fixAction: .applyClaudeGuard
-        ))
+            let lsFlags = fm.fileExists(atPath: wrapperPath) ? run("/bin/ls", ["-laO", wrapperPath]).stdout.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+            let lockOk = lsFlags.contains("uchg") && lsFlags.contains("-r-xr-xr-x")
+            emit(CheckItem(
+                id: "claude_wrapper_lock",
+                category: .claudeGuard,
+                title: "外层包装脚本已加 macOS 防覆盖锁（uchg）",
+                status: lockOk ? .pass : .fail,
+                detail: lockOk ? "已锁定 (-r-xr-xr-x uchg)，防官方安装器误覆盖" : (fm.fileExists(atPath: wrapperPath) ? "脚本存在但未上 uchg 防覆盖锁" : "包装脚本尚未创建"),
+                guidance: "点击「部署硬熔断」自动加锁（chmod 555 + chflags uchg）。",
+                fixAction: .applyClaudeGuard
+            ))
 
-        let settingsRes = checkSettingsJson(clashPort: cPort, expectedTZ: config.timezone)
-        emit(CheckItem(
-            id: "claude_settings_env",
-            category: .claudeGuard,
-            title: "内层 ~/.claude/settings.json 环境变量完好且无中转残留",
-            status: settingsRes.ok ? .pass : .fail,
-            detail: settingsRes.detail,
-            guidance: "确保包含 TZ、LANG、7897 代理与 NO_PROXY，且清理残留的 ANTHROPIC_BASE_URL / AUTH_TOKEN。",
-            fixAction: .applyClaudeGuard
-        ))
+            let settingsRes = checkSettingsJson(clashPort: cPort, expectedTZ: config.timezone)
+            emit(CheckItem(
+                id: "claude_settings_env",
+                category: .claudeGuard,
+                title: "内层 ~/.claude/settings.json 环境变量完好且无中转残留",
+                status: settingsRes.ok ? .pass : .fail,
+                detail: settingsRes.detail,
+                guidance: "确保包含 TZ、LANG、\(cPort) 代理与 NO_PROXY，且清理残留的 ANTHROPIC_BASE_URL / AUTH_TOKEN。",
+                fixAction: .applyClaudeGuard
+            ))
 
-        let authStatus = checkClaudeAuth()
-        emit(CheckItem(
-            id: "claude_auth",
-            category: .claudeGuard,
-            title: "Claude CLI 官方登录态（firstParty）",
-            status: authStatus.status,
-            detail: authStatus.detail,
-            guidance: "首次登录请在终端运行 BROWSER=echo claude auth login --claudeai，将链接复制到 RoxyBrowser 授权，切勿在主力 Chrome 授权。",
-            fixAction: nil
-        ))
+            let authStatus = checkClaudeAuth()
+            emit(CheckItem(
+                id: "claude_auth",
+                category: .claudeGuard,
+                title: "Claude CLI 官方登录态（firstParty）",
+                status: authStatus.status,
+                detail: authStatus.detail,
+                guidance: "首次登录请在终端运行 BROWSER=echo claude auth login --claudeai，将链接复制到 RoxyBrowser 授权，切勿在主力 Chrome 授权。",
+                fixAction: nil
+            ))
+        }
 
         // --- Category 6: Hygiene & Isolation ---
-        let kcOut = run("/usr/bin/security", ["dump-keychain"]).stdout
-        let hasOldSafe = kcOut.contains("Claude Safe Storage")
+        // Targeted lookup (5ms, never dumps full user Keychain!)
+        let kcLookup = run("/usr/bin/security", ["find-generic-password", "-s", "Claude Safe Storage"], timeout: 5)
+        let hasOldSafe = (kcLookup.code == 0)
         emit(CheckItem(
             id: "hygiene_keychain",
             category: .hygiene,
@@ -706,6 +739,10 @@ enum SystemEngine {
         var missing: [String] = []
         for (k, v) in required {
             if (env[k] as? String) != v { missing.append(k) }
+        }
+        let noProxyVal = (env["NO_PROXY"] as? String) ?? ""
+        if !noProxyVal.contains("127.0.0.1") || !noProxyVal.contains("localhost") {
+            missing.append("NO_PROXY")
         }
         let hasRelay = env["ANTHROPIC_BASE_URL"] != nil || env["ANTHROPIC_AUTH_TOKEN"] != nil
         if hasRelay { missing.append("含中转站残留") }
@@ -872,7 +909,7 @@ function main(config, profileName) {
   };
 
   const baseUpstreams = (config.proxies || [])
-    .filter(p => p.name !== usExit.name && !/Traffic:|Expire:|剩余|到期|套餐|官网/i.test(p.name))
+    .filter(p => p.name !== usExit.name && !/Traffic:|Expire:|剩余|到期|套餐|官网|流量|重置|过期|网址|通知|群组|频道/i.test(p.name))
     .map(p => p.name);
 
   // 自动锁定 1 个美国主前置 + 1 个日本备用前置（无美/日节点时自动取前 2 个兜底）
@@ -998,14 +1035,19 @@ function main(config, profileName) {
     }
 
     static func applyClaudeGuard(config: ISPConfig) -> Result<String, Error> {
-        _ = createBackup()
         let fm = FileManager.default
-        let cPort = config.clashPort.trimmingCharacters(in: .whitespaces).isEmpty ? "7897" : config.clashPort.trimmingCharacters(in: .whitespaces)
-        let tz = config.timezone.trimmingCharacters(in: .whitespaces).isEmpty ? "America/Los_Angeles" : config.timezone.trimmingCharacters(in: .whitespaces)
+        let rawPort = config.clashPort.trimmingCharacters(in: .whitespaces)
+        let cPort = (Int(rawPort).map { (1...65535).contains($0) } == true) ? rawPort : "7897"
+        let rawTZ = config.timezone.trimmingCharacters(in: .whitespaces)
+        let tz = regexMatch(#"^[A-Za-z0-9_/\-+]+$"#, in: rawTZ) ? rawTZ : "America/Los_Angeles"
         let realBin = config.realClaudePath.trimmingCharacters(in: .whitespaces)
-        guard !realBin.isEmpty && realBin != wrapperPath else {
+        guard !realBin.isEmpty && realBin != wrapperPath && !realBin.contains("\"") && !realBin.contains("\n") else {
             return .failure(NSError(domain: "AIHydraGuard", code: 30, userInfo: [NSLocalizedDescriptionKey: "真实 claude 二进制路径无效（不能指向包装脚本自身）"]))
         }
+        guard fm.isExecutableFile(atPath: realBin) else {
+            return .success("本机未安装 Claude Code CLI，已跳过命令行保护壳（仅用网页版无需配置）")
+        }
+        _ = createBackup()
 
         do {
             // 1. Write ~/.local/bin/claude wrapper (unlock uchg first if locked)
@@ -1117,9 +1159,12 @@ exec "\(realBin)" "$@"
         if r.code == 0 {
             return .success("已关闭 \(service) 的 IPv6")
         }
-        // Fallback: native macOS admin privilege prompt via osascript
-        let safeSvc = service.replacingOccurrences(of: "\"", with: "\\\"")
-        let osa = run("/usr/bin/osascript", ["-e", "do shell script \"/usr/sbin/networksetup -setv6off '\(safeSvc)'\" with administrator privileges"], timeout: 30)
+        // Fallback: native macOS admin privilege prompt via osascript (safe shell + AppleScript escaping)
+        let shellSafe = service.replacingOccurrences(of: "'", with: "'\\''")
+        let appleScriptSafe = shellSafe
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        let osa = run("/usr/bin/osascript", ["-e", "do shell script \"/usr/sbin/networksetup -setv6off '\(appleScriptSafe)'\" with administrator privileges"], timeout: 30)
         if osa.code == 0 {
             return .success("已通过管理员授权关闭 \(service) 的 IPv6")
         }

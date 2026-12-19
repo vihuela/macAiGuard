@@ -1,9 +1,9 @@
 import Foundation
 
-// MARK: - Display Mode (Pro vs Plain Language)
+// MARK: - Display Mode (Default: Plain Language, Switchable to Pro)
 enum DisplayMode: String, CaseIterable, Identifiable, Sendable {
-    case pro = "专业"
     case plain = "大白话"
+    case pro = "专业"
     var id: String { rawValue }
 }
 
@@ -116,17 +116,21 @@ enum PlainCopy {
                 : "还没有填入你的美国专属宽带信息"
         case "live_claude":
             return item.status == .pass
-                ? item.detail.replacingOccurrences(of: "ip=", with: "当前出口 ").replacingOccurrences(of: " · loc=US", with: " · 美国")
+                ? humanizeTrace(item.detail, prefix: "当前出口 ")
                 : "还没连上专属美国宽带，请点右侧刷新或检查专线"
         case "live_gpt":
             return item.status == .pass
-                ? item.detail.replacingOccurrences(of: "ip=", with: "当前出口 ").replacingOccurrences(of: " · loc=US", with: " · 美国")
+                ? humanizeTrace(item.detail, prefix: "当前出口 ")
                 : "还没连上专属美国宽带，请点右侧刷新或检查专线"
         case "live_daily":
             return item.status == .pass
-                ? item.detail.replacingOccurrences(of: "ip=", with: "日常出口 ")
+                ? humanizeTrace(item.detail, prefix: "日常出口 ")
                 : "日常流量可能误走了美国专线，请检查代理模式"
         default: break
+        }
+
+        if item.detail.contains("未安装 Claude") {
+            return "本机未安装命令行版 Claude（只用网页版完全可以忽略）"
         }
 
         if item.status == .pass {
@@ -204,5 +208,17 @@ enum PlainCopy {
         case "hygiene_cache":      return "点右侧「清理缓存」，删除旧版桌面端遗留文件。"
         default:                   return item.guidance
         }
+    }
+
+    private static func humanizeTrace(_ raw: String, prefix: String) -> String {
+        raw
+            .replacingOccurrences(of: "ip=", with: prefix)
+            .replacingOccurrences(of: "loc=US", with: "美国")
+            .replacingOccurrences(of: "loc=JP", with: "日本")
+            .replacingOccurrences(of: "loc=HK", with: "香港")
+            .replacingOccurrences(of: "loc=TW", with: "台湾")
+            .replacingOccurrences(of: "loc=SG", with: "新加坡")
+            .replacingOccurrences(of: "loc=", with: "地区:")
+            .replacingOccurrences(of: "colo=", with: "节点:")
     }
 }
