@@ -181,3 +181,30 @@ struct IPPurityReport: Sendable {
         "\(city), \(regionName), \(countryCode) · \(isp) · 时区 \(timezone)"
     }
 }
+
+struct RuleSetEntry: Identifiable, Sendable {
+    let id: String          // "ai_openai.mrs"
+    let label: String       // "OpenAI" / "Anthropic" / "Gemini"
+    let localBytes: Int
+    let updatedAt: String   // e.g. "12-17 10:14"
+    let state: RuleSyncState
+}
+
+enum RuleSyncState: Sendable, Equatable {
+    case upToDate
+    case updateAvailable
+    case missing
+    case offlineCached
+}
+
+struct RuleSetOverview: Sendable {
+    let entries: [RuleSetEntry]
+    let checkedAt: String
+
+    var allUpToDate: Bool {
+        !entries.isEmpty && entries.allSatisfy { $0.state == .upToDate }
+    }
+    var hasUpdate: Bool {
+        entries.contains { $0.state == .updateAvailable || $0.state == .missing }
+    }
+}

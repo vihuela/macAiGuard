@@ -231,6 +231,7 @@ struct ContentView: View {
 
             Button(action: {
                 state.runFullScan()
+                state.refreshRuleSetStatus()
                 if !state.config.server.isEmpty { state.refreshIPPurity() }
             }) {
                 HStack(spacing: 5) {
@@ -323,10 +324,137 @@ struct ContentView: View {
             .cornerRadius(12)
         } else {
             ipPurityCard
+            aiRulesetStatusCard
             currentConfigSummaryCard
         }
 
         manualIsolationCard
+    }
+
+    // Compact MetaCubeX AI Domain Ruleset Freshness Card
+    private var aiRulesetStatusCard: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 6) {
+                Label("AI 域名规则集（MetaCubeX）", systemImage: "arrow.triangle.2.circlepath.circle.fill")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundColor(.white)
+                Spacer()
+
+                if state.isCheckingRules {
+                    ProgressView().controlSize(.mini)
+                } else if let ov = state.ruleOverview {
+                    if ov.allUpToDate {
+                        Text("已是最新")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(emerald.opacity(0.18))
+                            .foregroundColor(emerald)
+                            .clipShape(Capsule())
+                    } else if ov.hasUpdate {
+                        Button("立即更新") { state.syncRuleSetsNow() }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.mini)
+                            .tint(Color(red: 0.85, green: 0.56, blue: 0.12))
+                            .disabled(state.isApplying)
+                    } else {
+                        Text("本地缓存")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(Color.white.opacity(0.08))
+                            .foregroundColor(.secondary)
+                            .clipShape(Capsule())
+                    }
+                }
+
+                Button(action: { state.refreshRuleSetStatus() }) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 10.5))
+                }
+                .buttonStyle(.borderless)
+                .foregroundColor(.secondary)
+                .disabled(state.isCheckingRules)
+                .help("对比 GitHub MetaCubeX/meta-rules-dat 校验是否为最新")
+            }
+
+            if let ov = state.ruleOverview {
+                HStack(spacing: 7) {
+                    ForEach(ov.entries) { entry in
+                        ruleEntryTile(entry)
+                    }
+                }
+                HStack {
+                    Text("每 24h 自动更新 · 校验于 \(ov.checkedAt)")
+                        .font(.system(size: 10))
+                        .foregroundColor(.secondary)
+                    Spacer()
+                    if !ov.hasUpdate {
+                        Button("强制同步") { state.syncRuleSetsNow() }
+                            .buttonStyle(.borderless)
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundColor(cyan.opacity(0.85))
+                            .disabled(state.isApplying)
+                    }
+                }
+            } else {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.mini)
+                    Text("正在与 GitHub MetaCubeX 比对 OpenAI / Anthropic / Gemini 规则...")
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                }
+                .padding(.vertical, 4)
+            }
+        }
+        .padding(11)
+        .background(cardBg)
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(
+                    (state.ruleOverview?.hasUpdate == true) ? CheckStatus.warn.color.opacity(0.45) : borderSubtle,
+                    lineWidth: 1
+                )
+        )
+        .cornerRadius(12)
+    }
+
+    private func ruleEntryTile(_ entry: RuleSetEntry) -> some View {
+        let color: Color
+        let badge: String
+        switch entry.state {
+        case .upToDate:
+            color = emerald; badge = "最新"
+        case .updateAvailable:
+            color = CheckStatus.warn.color; badge = "有新版"
+        case .missing:
+            color = CheckStatus.fail.color; badge = "缺失"
+        case .offlineCached:
+            color = cyan; badge = "缓存"
+        }
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 4) {
+                Circle().fill(color).frame(width: 6, height: 6)
+                Text(entry.label)
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+            }
+            Text("\(badge) · \(entry.localBytes)B")
+                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .foregroundColor(color)
+                .lineLimit(1)
+            Text(entry.updatedAt)
+                .font(.system(size: 9.5, design: .monospaced))
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.black.opacity(0.24))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(color.opacity(0.24), lineWidth: 1))
+        .cornerRadius(8)
     }
 
     // Multi-Source IP Purity Card (Clean, No External Link, Telegram Spoiler Masking on IP/CIDR/Zip)
@@ -987,7 +1115,7 @@ struct ContentView: View {
                 .lineLimit(1)
             Spacer()
 
-            Text("v1.4")
+            Text("v1.5")
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundColor(.secondary)
 

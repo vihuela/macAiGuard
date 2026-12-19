@@ -18,11 +18,52 @@ enum SystemEngine {
     static let settingsJsonPath = "\(homeDir)/.claude/settings.json"
     static let backupRoot = "\(homeDir)/.ai-hydra-guard-backups"
 
-    static let metaCubeXSources: [(filename: String, url: String)] = [
-        ("ai_openai.mrs", "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/openai.mrs"),
-        ("ai_anthropic.mrs", "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/anthropic.mrs"),
-        ("ai_gemini.mrs", "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/google-gemini.mrs")
+    static let metaCubeXSources: [(label: String, filename: String, url: String)] = [
+        ("OpenAI", "ai_openai.mrs", "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/openai.mrs"),
+        ("Anthropic", "ai_anthropic.mrs", "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/anthropic.mrs"),
+        ("Gemini", "ai_gemini.mrs", "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/google-gemini.mrs")
     ]
+
+    /// Check local MetaCubeX .mrs files against GitHub latest (read-only)
+    static func checkMetaCubeXRemote(clashPort: String) -> RuleSetOverview {
+        let fm = FileManager.default
+        let useProxy = isPortOpen("127.0.0.1", port: clashPort)
+        let proxyArgs = useProxy ? ["-x", "http://127.0.0.1:\(clashPort)"] : []
+        let df = DateFormatter()
+        df.dateFormat = "MM-dd HH:mm"
+
+        var list: [RuleSetEntry] = []
+        for src in metaCubeXSources {
+            let p = "\(rulesetDir)/\(src.filename)"
+            let localData = fm.contents(atPath: p)
+            let localBytes = localData?.count ?? 0
+            let modDate = (try? fm.attributesOfItem(atPath: p)[.modificationDate] as? Date)
+            let modStr = modDate.map { df.string(from: $0) } ?? "未缓存"
+
+            let tmpPath = "\(NSTemporaryDirectory())hydraguard_chk_\(src.filename)"
+            let r = run("/usr/bin/curl", ["-fsSL", "--max-time", "8"] + proxyArgs + [src.url, "-o", tmpPath], timeout: 10)
+            let remoteData = (r.code == 0) ? fm.contents(atPath: tmpPath) : nil
+            try? fm.removeItem(atPath: tmpPath)
+
+            let state: RuleSyncState
+            if localData == nil || localBytes == 0 {
+                state = .missing
+            } else if let rem = remoteData, !rem.isEmpty {
+                state = (rem == localData) ? .upToDate : .updateAvailable
+            } else {
+                state = .offlineCached
+            }
+
+            list.append(RuleSetEntry(
+                id: src.filename,
+                label: src.label,
+                localBytes: localBytes,
+                updatedAt: modStr,
+                state: state
+            ))
+        }
+        return RuleSetOverview(entries: list, checkedAt: df.string(from: Date()))
+    }
 
     // MARK: - Subprocess Helper
     static func run(_ executable: String, _ args: [String], timeout: TimeInterval = 12) -> ShellResult {

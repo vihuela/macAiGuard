@@ -8,6 +8,8 @@ final class AppState: ObservableObject {
     @Published var quickPasteLine: String = ""
     @Published var ipReport: IPPurityReport? = nil
     @Published var isLoadingIP: Bool = false
+    @Published var ruleOverview: RuleSetOverview? = nil
+    @Published var isCheckingRules: Bool = false
     @Published var items: [CheckItem] = []
     @Published var isScanning: Bool = false
     @Published var scanCompletedCount: Int = 0
@@ -79,8 +81,46 @@ final class AppState: ObservableObject {
         // Auto-select tab: already configured -> Overview; blank machine -> First-time Setup!
         self.sidebarTab = detected.isISPComplete ? .overview : .setup
         runFullScan()
+        refreshRuleSetStatus()
         if !detected.server.isEmpty {
             refreshIPPurity()
+        }
+    }
+
+    func refreshRuleSetStatus() {
+        guard !isCheckingRules else { return }
+        isCheckingRules = true
+        let cPort = config.clashPort
+        Task.detached {
+            let overview = SystemEngine.checkMetaCubeXRemote(clashPort: cPort)
+            await MainActor.run {
+                withAnimation(.easeOut(duration: 0.18)) {
+                    self.ruleOverview = overview
+                    self.isCheckingRules = false
+                }
+            }
+        }
+    }
+
+    func syncRuleSetsNow() {
+        guard !isApplying else { return }
+        isApplying = true
+        let cPort = config.clashPort
+        setBanner("正在从 MetaCubeX 同步最新 AI 域名规则集...", isError: false)
+        Task.detached {
+            let res = SystemEngine.syncMetaCubeX(clashPort: cPort)
+            if case .success(let msg) = res, msg.contains("已更新") {
+                _ = SystemEngine.reloadClashVerge(clashPort: cPort)
+            }
+            let overview = SystemEngine.checkMetaCubeXRemote(clashPort: cPort)
+            await MainActor.run {
+                self.ruleOverview = overview
+                self.isApplying = false
+                switch res {
+                case .success(let msg): self.setBanner("AI 规则集同步完成：\(msg)", isError: false)
+                case .failure(let err): self.setBanner("AI 规则集同步失败：\(err.localizedDescription)", isError: true)
+                }
+            }
         }
     }
 
