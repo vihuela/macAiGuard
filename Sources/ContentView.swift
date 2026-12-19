@@ -327,8 +327,6 @@ struct ContentView: View {
             aiRulesetStatusCard
             currentConfigSummaryCard
         }
-
-        manualIsolationCard
     }
 
     // Compact MetaCubeX AI Domain Ruleset Freshness Card
@@ -805,6 +803,8 @@ struct ContentView: View {
         .background(cardBg)
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(borderSubtle, lineWidth: 1))
         .cornerRadius(12)
+
+        manualIsolationCard
     }
 
     private var manualIsolationCard: some View {
