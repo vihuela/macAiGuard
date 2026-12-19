@@ -671,7 +671,7 @@ struct ContentView: View {
 
             labeledField("静态住宅 IP") {
                 HStack(spacing: 6) {
-                    TextField("例如 169.128.x.x", text: $state.config.server)
+                    TextField("例如 203.0.113.10", text: $state.config.server)
                         .textFieldStyle(.roundedBorder)
                         .font(.system(size: 12.5, design: .monospaced))
                     Button("测纯净度") { state.refreshIPPurity() }
