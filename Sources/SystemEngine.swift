@@ -354,9 +354,9 @@ enum SystemEngine {
         items.append(CheckItem(
             id: "script_exists",
             category: .aiRouting,
-            title: "全局扩展脚本 Script.js 已配置静态住宅 IP",
+            title: "全局扩展脚本 Script.js 已配置",
             status: hasScript ? .pass : .fail,
-            detail: hasScript ? "目标静态住宅 IP: \(expectedIP)" : "尚未写入全局扩展脚本或未填写住宅 IP",
+            detail: hasScript ? "静态住宅 IP: \(expectedIP)" : "尚未写入全局扩展脚本或未填写住宅 IP",
             guidance: "在左侧填入你的美国静态住宅 ISP 信息（支持粘贴 HOST:PORT:USER:PASS），点击「一键应用全部配置」。",
             fixAction: .applyClashConfig
         ))
@@ -500,12 +500,13 @@ enum SystemEngine {
         // --- Category 5: Claude CLI Dual-Layer Kill Switch ---
         let whichOut = runShell("which claude 2>/dev/null").stdout.trimmingCharacters(in: .whitespacesAndNewlines)
         let whichOk = whichOut == wrapperPath
+        let displayWhich = whichOut.replacingOccurrences(of: homeDir, with: "~")
         items.append(CheckItem(
             id: "claude_wrapper_path",
             category: .claudeGuard,
-            title: "外层硬熔断脚本 ~/.local/bin/claude 排在 PATH 第一顺位",
+            title: "外层硬熔断脚本排在 PATH 第一顺位",
             status: whichOk ? .pass : .fail,
-            detail: whichOut.isEmpty ? "未检测到 claude 命令" : "当前命中: \(whichOut)",
+            detail: displayWhich.isEmpty ? "未检测到 claude 命令" : "命中: \(displayWhich)",
             guidance: "点击「部署硬熔断」自动生成防崩溃包装脚本并把 ~/.local/bin 写入 ~/.zshrc 最前。",
             fixAction: .applyClaudeGuard
         ))

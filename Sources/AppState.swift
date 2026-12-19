@@ -16,8 +16,33 @@ final class AppState: ObservableObject {
     @Published var backups: [String] = []
     @Published var filterMode: FilterMode = .all
     @Published var sidebarTab: SidebarTab = .overview
+    @Published var privacyMode: Bool = true
+    @Published var revealedKeys: Set<String> = []
     @Published var showPassword: Bool = false
     @Published var showAdvanced: Bool = false
+
+    func isRevealed(_ key: String) -> Bool {
+        !privacyMode || revealedKeys.contains(key)
+    }
+
+    func toggleReveal(_ key: String) {
+        if !privacyMode { return }
+        if revealedKeys.contains(key) {
+            revealedKeys.remove(key)
+        } else {
+            revealedKeys.insert(key)
+        }
+    }
+
+    func toggleGlobalPrivacy() {
+        privacyMode.toggle()
+        if privacyMode {
+            revealedKeys.removeAll()
+            setBanner("已开启截图隐私打码模式（IP / 网段 / 账号自动模糊，点击单项可临时查看）", isError: false)
+        } else {
+            setBanner("已临时显示全部明文信息（截图分享前建议重新开启隐私模式）", isError: false)
+        }
+    }
 
     enum SidebarTab: String, CaseIterable, Identifiable {
         case overview = "当前总览"

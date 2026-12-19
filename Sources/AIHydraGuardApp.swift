@@ -12,6 +12,6 @@ struct AIHydraGuardApp: App {
             ContentView()
         }
         .windowStyle(.titleBar)
-        .defaultSize(width: 1120, height: 780)
+        .defaultSize(width: 1220, height: 830)
     }
 }
