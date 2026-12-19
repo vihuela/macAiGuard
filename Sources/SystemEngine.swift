@@ -176,35 +176,104 @@ enum SystemEngine {
         return services.contains("Wi-Fi") ? "Wi-Fi" : (services.first ?? "Wi-Fi")
     }
 
-    // MARK: - IP Geolocation & Timezone Lookup
-    static func lookupIPGeo(_ ip: String, clashPort: String) -> Result<IPGeoInfo, Error> {
+    // MARK: - Multi-Source IP Purity & Fraud Score Report (ip-api + ProxyCheck + Scamalytics)
+    static func fetchIPPurityReport(_ ip: String, clashPort: String) -> Result<IPPurityReport, Error> {
         let cleanIP = ip.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanIP.isEmpty else {
             return .failure(NSError(domain: "AIHydraGuard", code: 1, userInfo: [NSLocalizedDescriptionKey: "请先填写静态住宅 IP 地址"]))
         }
-        let urlStr = "http://ip-api.com/json/\(cleanIP)?fields=status,message,country,regionName,city,timezone,isp,org,hosting,proxy,query"
-        var args = ["-sS", "--max-time", "8"]
-        if isPortOpen("127.0.0.1", port: clashPort) {
-            args += ["-x", "http://127.0.0.1:\(clashPort)"]
-        }
-        args.append(urlStr)
-        let res = run("/usr/bin/curl", args, timeout: 10)
-        guard res.code == 0, let data = res.stdout.data(using: .utf8),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              (json["status"] as? String) == "success" else {
-            let msg = res.stderr.isEmpty ? "无法解析 IP 归属地，请检查网络或 IP 格式" : res.stderr
+        let useProxy = isPortOpen("127.0.0.1", port: clashPort)
+        let proxyArgs = useProxy ? ["-x", "http://127.0.0.1:\(clashPort)"] : []
+
+        // 1. ip-api.com (geolocation, ISP, org, ASN, hosting/proxy/reverse)
+        let ipApiURL = "http://ip-api.com/json/\(cleanIP)?fields=status,message,country,countryCode,regionName,city,zip,timezone,isp,org,as,reverse,mobile,proxy,hosting,query"
+        let r1 = run("/usr/bin/curl", ["-sS", "--max-time", "8"] + proxyArgs + [ipApiURL], timeout: 10)
+        guard r1.code == 0, let d1 = r1.stdout.data(using: .utf8),
+              let j1 = try? JSONSerialization.jsonObject(with: d1) as? [String: Any],
+              (j1["status"] as? String) == "success" else {
+            let msg = r1.stderr.isEmpty ? "无法解析 IP 归属地，请检查网络或 IP 格式" : r1.stderr
             return .failure(NSError(domain: "AIHydraGuard", code: 2, userInfo: [NSLocalizedDescriptionKey: msg]))
         }
-        return .success(IPGeoInfo(
-            query: json["query"] as? String ?? cleanIP,
-            country: json["country"] as? String ?? "Unknown",
-            regionName: json["regionName"] as? String ?? "",
-            city: json["city"] as? String ?? "",
-            timezone: json["timezone"] as? String ?? "America/Los_Angeles",
-            isp: json["isp"] as? String ?? "",
-            org: json["org"] as? String ?? "",
-            hosting: json["hosting"] as? Bool ?? false,
-            proxy: json["proxy"] as? Bool ?? false
+
+        // 2. proxycheck.io (CIDR range, risk 0-100, proxy yes/no, type, devices on IP/subnet)
+        let pcURL = "https://proxycheck.io/v2/\(cleanIP)?vpn=1&asn=1&risk=1"
+        let r2 = run("/usr/bin/curl", ["-sS", "--max-time", "8"] + proxyArgs + [pcURL], timeout: 10)
+        var cidrRange = ""
+        var pcProxy = false
+        var pcType = ""
+        var pcRisk: Int? = nil
+        var pcLoc = ""
+        var devIP: Int? = nil
+        var devSub: Int? = nil
+        var pcAsn = ""
+        if r2.code == 0, let d2 = r2.stdout.data(using: .utf8),
+           let j2 = try? JSONSerialization.jsonObject(with: d2) as? [String: Any],
+           let entry = j2[cleanIP] as? [String: Any] {
+            cidrRange = entry["range"] as? String ?? ""
+            pcProxy = (entry["proxy"] as? String)?.lowercased() == "yes"
+            pcType = entry["type"] as? String ?? ""
+            pcRisk = entry["risk"] as? Int
+            pcAsn = entry["asn"] as? String ?? ""
+            let pcCity = entry["city"] as? String ?? ""
+            let pcIso = entry["isocode"] as? String ?? ""
+            if !pcIso.isEmpty { pcLoc = "[\(pcIso)] \(pcCity)" }
+            if let devs = entry["devices"] as? [String: Any] {
+                devIP = devs["address"] as? Int
+                devSub = devs["subnet"] as? Int
+            }
+        }
+
+        // 3. scamalytics.com (fraud score 0-100 & risk level)
+        let scURL = "https://scamalytics.com/ip/\(cleanIP)"
+        let r3 = run("/usr/bin/curl", ["-sS", "--max-time", "8", "-A", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"] + proxyArgs + [scURL], timeout: 10)
+        var scScore: Int? = nil
+        var scRisk: String? = nil
+        if r3.code == 0 {
+            if let s = firstCapture(#""score"\s*:\s*"(\d+)""#, in: r3.stdout), let val = Int(s) {
+                scScore = val
+            }
+            if let rk = firstCapture(#""risk"\s*:\s*"([^"]+)""#, in: r3.stdout) {
+                scRisk = rk
+            }
+        }
+
+        let country = j1["country"] as? String ?? "Unknown"
+        let cc = j1["countryCode"] as? String ?? ""
+        let region = j1["regionName"] as? String ?? ""
+        let city = j1["city"] as? String ?? ""
+        let zip = j1["zip"] as? String ?? ""
+        let tz = j1["timezone"] as? String ?? "America/Los_Angeles"
+        let isp = j1["isp"] as? String ?? ""
+        let org = j1["org"] as? String ?? ""
+        let asn = (j1["as"] as? String ?? "").isEmpty ? pcAsn : (j1["as"] as? String ?? "")
+        let rdns = j1["reverse"] as? String ?? ""
+        let hosting = j1["hosting"] as? Bool ?? false
+        let ipApiProxy = j1["proxy"] as? Bool ?? false
+
+        return .success(IPPurityReport(
+            ip: cleanIP,
+            country: country,
+            countryCode: cc,
+            regionName: region,
+            city: city,
+            zip: zip,
+            timezone: tz,
+            asn: asn,
+            cidrRange: cidrRange,
+            isp: isp,
+            org: org,
+            rdns: rdns,
+            hosting: hosting,
+            ipApiProxy: ipApiProxy,
+            proxyCheckProxy: pcProxy,
+            proxyCheckType: pcType,
+            proxyCheckRisk: pcRisk,
+            scamalyticsScore: scScore,
+            scamalyticsRisk: scRisk,
+            ipApiLocation: "[\(cc)] \(city)",
+            proxyCheckLocation: pcLoc.isEmpty ? "无数据" : pcLoc,
+            devicesOnIP: devIP,
+            devicesOnSubnet: devSub
         ))
     }
 

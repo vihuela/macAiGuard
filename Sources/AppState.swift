@@ -6,7 +6,8 @@ import AppKit
 final class AppState: ObservableObject {
     @Published var config: ISPConfig = ISPConfig()
     @Published var quickPasteLine: String = ""
-    @Published var geoInfo: IPGeoInfo? = nil
+    @Published var ipReport: IPPurityReport? = nil
+    @Published var isLoadingIP: Bool = false
     @Published var items: [CheckItem] = []
     @Published var isScanning: Bool = false
     @Published var isApplying: Bool = false
@@ -14,8 +15,15 @@ final class AppState: ObservableObject {
     @Published var bannerIsError: Bool = false
     @Published var backups: [String] = []
     @Published var filterMode: FilterMode = .all
+    @Published var sidebarTab: SidebarTab = .overview
     @Published var showPassword: Bool = false
     @Published var showAdvanced: Bool = false
+
+    enum SidebarTab: String, CaseIterable, Identifiable {
+        case overview = "当前总览"
+        case setup = "首次 / 修改配置"
+        var id: String { rawValue }
+    }
 
     enum FilterMode: String, CaseIterable, Identifiable {
         case all = "全部"
@@ -40,9 +48,11 @@ final class AppState: ObservableObject {
         let detected = SystemEngine.detectCurrentConfig()
         self.config = detected
         self.backups = SystemEngine.listBackups()
+        // Auto-select tab: already configured -> Overview; blank machine -> First-time Setup!
+        self.sidebarTab = detected.isISPComplete ? .overview : .setup
         runFullScan()
         if !detected.server.isEmpty {
-            lookupGeo()
+            refreshIPPurity()
         }
     }
 
@@ -61,29 +71,33 @@ final class AppState: ObservableObject {
         } else {
             setBanner("已自动解析静态住宅代理信息（\(parsed.server):\(parsed.port)）", isError: false)
         }
-        lookupGeo()
+        refreshIPPurity()
     }
 
-    func lookupGeo() {
+    func refreshIPPurity() {
         let ip = config.server.trimmingCharacters(in: .whitespacesAndNewlines)
         let cPort = config.clashPort
         guard !ip.isEmpty else {
             setBanner("请先填写静态住宅 IP 地址", isError: true)
             return
         }
+        isLoadingIP = true
         Task.detached {
-            let res = SystemEngine.lookupIPGeo(ip, clashPort: cPort)
+            let res = SystemEngine.fetchIPPurityReport(ip, clashPort: cPort)
             await MainActor.run {
+                self.isLoadingIP = false
                 switch res {
-                case .success(let info):
-                    self.geoInfo = info
-                    if !info.timezone.isEmpty {
-                        self.config.timezone = info.timezone
+                case .success(let report):
+                    self.ipReport = report
+                    if !report.timezone.isEmpty {
+                        self.config.timezone = report.timezone
                     }
-                    let cleanTag = info.isCleanResidential ? "非机房/无代理标记" : "注意：库标为机房或代理段"
-                    self.setBanner("IP 归属地识别成功：\(info.city), \(info.regionName) · 已自动对齐时区 \(info.timezone)（\(cleanTag)）", isError: !info.isCleanResidential)
+                    let scText = report.scamalyticsScore.map { "Scamalytics \($0)分" } ?? ""
+                    let pcText = report.proxyCheckRisk.map { "ProxyCheck \($0)分" } ?? ""
+                    let scores = [scText, pcText].filter { !$0.isEmpty }.joined(separator: " · ")
+                    self.setBanner("IP 多源纯净度体检完成：\(report.grade) 级（\(report.purityScore)分）· \(report.city), \(report.countryCode)\(scores.isEmpty ? "" : " · \(scores)")", isError: !report.isCleanResidential)
                 case .failure(let err):
-                    self.setBanner("IP 归属地查询失败：\(err.localizedDescription)", isError: true)
+                    self.setBanner("IP 多源体检失败：\(err.localizedDescription)", isError: true)
                 }
             }
         }
@@ -115,7 +129,8 @@ final class AppState: ObservableObject {
     func applyAll() {
         guard !isApplying else { return }
         guard config.isISPComplete else {
-            setBanner("请先在左侧完整填写静态住宅 IP、SOCKS5 端口、用户名和密码", isError: true)
+            sidebarTab = .setup
+            setBanner("请先在「首次 / 修改配置」页完整填写静态住宅 IP、SOCKS5 端口、用户名和密码", isError: true)
             return
         }
         isApplying = true
@@ -124,7 +139,6 @@ final class AppState: ObservableObject {
         Task.detached {
             var stepsLog: [String] = []
 
-            // 1. Apply Clash Script.js & config.yaml
             switch SystemEngine.applyClashConfig(config: cfg) {
             case .success(let msg): stepsLog.append(msg)
             case .failure(let err):
@@ -135,13 +149,11 @@ final class AppState: ObservableObject {
                 return
             }
 
-            // 2. Apply Claude CLI dual-layer guard
             switch SystemEngine.applyClaudeGuard(config: cfg) {
             case .success(let msg): stepsLog.append(msg)
             case .failure(let err): stepsLog.append("Claude 硬熔断跳过：\(err.localizedDescription)")
             }
 
-            // 3. Disable Wi-Fi IPv6 if not already off
             let v6Info = SystemEngine.run("/usr/sbin/networksetup", ["-getinfo", cfg.activeNetworkService]).stdout
             if !v6Info.contains("IPv6: Off") {
                 switch SystemEngine.disableWifiIPv6(service: cfg.activeNetworkService) {
@@ -150,16 +162,13 @@ final class AppState: ObservableObject {
                 }
             }
 
-            // 4. Reload Clash Verge Rev
             switch SystemEngine.reloadClashVerge(clashPort: cfg.clashPort) {
             case .success(let msg): stepsLog.append(msg)
             case .failure(let err): stepsLog.append("Clash 重载提示：\(err.localizedDescription)")
             }
 
-            // 5. Sync MetaCubeX latest .mrs
             _ = SystemEngine.syncMetaCubeX(clashPort: cfg.clashPort)
 
-            // 6. Re-scan everything
             let scanned = SystemEngine.runAllChecks(config: cfg)
             let bks = SystemEngine.listBackups()
             let lastNote = stepsLog.last ?? "已完成"
@@ -168,6 +177,9 @@ final class AppState: ObservableObject {
                 self.backups = bks
                 self.isApplying = false
                 let fails = scanned.filter { $0.status == .fail }.count
+                if fails == 0 {
+                    self.sidebarTab = .overview
+                }
                 self.setBanner("一键配置完成（\(scanned.count - fails)/\(scanned.count) 通过）：" + lastNote, isError: fails > 0)
             }
         }
@@ -178,6 +190,11 @@ final class AppState: ObservableObject {
         if action == .openClashVerge {
             SystemEngine.openClashVerge()
             setBanner("已为你打开 Clash Verge Rev，调整后点击「重新全量自检」复核。", isError: false)
+            return
+        }
+        if action == .applyClashConfig && !config.isISPComplete {
+            sidebarTab = .setup
+            setBanner("请先在左侧「首次 / 修改配置」填写你的静态住宅代理信息，再点一键配置。", isError: true)
             return
         }
         isApplying = true
@@ -248,6 +265,12 @@ final class AppState: ObservableObject {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         setBanner("已复制\(label)到剪贴板", isError: false)
+    }
+
+    func openURL(_ urlString: String) {
+        if let url = URL(string: urlString) {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     private func setBanner(_ text: String, isError: Bool) {

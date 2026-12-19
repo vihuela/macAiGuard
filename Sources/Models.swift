@@ -27,9 +27,9 @@ enum CheckStatus: String, Sendable {
 
     var color: Color {
         switch self {
-        case .pass: return Color(red: 0.20, green: 0.83, blue: 0.60)   // emerald
-        case .fail: return Color(red: 0.97, green: 0.44, blue: 0.44)   // coral red
-        case .warn: return Color(red: 0.98, green: 0.75, blue: 0.14)   // amber
+        case .pass: return Color(red: 0.20, green: 0.83, blue: 0.60)
+        case .fail: return Color(red: 0.97, green: 0.44, blue: 0.44)
+        case .warn: return Color(red: 0.98, green: 0.75, blue: 0.14)
         case .checking: return Color(red: 0.22, green: 0.74, blue: 0.97)
         }
     }
@@ -109,22 +109,75 @@ struct ISPConfig: Sendable, Equatable {
     }
 }
 
-struct IPGeoInfo: Sendable {
-    let query: String
+struct IPPurityReport: Sendable {
+    let ip: String
     let country: String
+    let countryCode: String
     let regionName: String
     let city: String
+    let zip: String
     let timezone: String
+    let asn: String
+    let cidrRange: String
     let isp: String
     let org: String
+    let rdns: String
     let hosting: Bool
-    let proxy: Bool
+    let ipApiProxy: Bool
+    let proxyCheckProxy: Bool
+    let proxyCheckType: String
+    let proxyCheckRisk: Int?       // 0-100 (lower is better)
+    let scamalyticsScore: Int?     // 0-100 (lower is better)
+    let scamalyticsRisk: String?   // low / medium / high
+    let ipApiLocation: String
+    let proxyCheckLocation: String
+    let devicesOnIP: Int?
+    let devicesOnSubnet: Int?
 
-    var summaryLine: String {
-        "\(city), \(regionName), \(country) · \(isp) · 时区 \(timezone)"
+    /// Synthesized 0-100 purity score (100 = cleanest residential IP)
+    var purityScore: Int {
+        var score = 100
+        if let sc = scamalyticsScore { score -= min(sc, 60) }
+        if let pc = proxyCheckRisk { score -= min(pc / 2, 40) }
+        if hosting { score -= 25 }
+        if ipApiProxy || proxyCheckProxy { score -= 30 }
+        return max(0, min(100, score))
+    }
+
+    var grade: String {
+        switch purityScore {
+        case 95...100: return "S"
+        case 85..<95: return "A"
+        case 70..<85: return "B"
+        case 50..<70: return "C"
+        default: return "D"
+        }
+    }
+
+    var gradeLabel: String {
+        switch grade {
+        case "S": return "极纯净 · 原生独享级"
+        case "A": return "纯净 · 适合主力 AI"
+        case "B": return "良好 · 轻度风控风险"
+        case "C": return "一般 · 存在机房/代理特征"
+        default: return "高危 · 建议更换住宅 IP"
+        }
+    }
+
+    var gradeColor: Color {
+        switch grade {
+        case "S": return Color(red: 0.20, green: 0.83, blue: 0.60)
+        case "A": return Color(red: 0.22, green: 0.74, blue: 0.97)
+        case "B": return Color(red: 0.98, green: 0.75, blue: 0.14)
+        default: return Color(red: 0.97, green: 0.44, blue: 0.44)
+        }
     }
 
     var isCleanResidential: Bool {
-        !hosting && !proxy
+        !hosting && !ipApiProxy && !proxyCheckProxy && (scamalyticsScore ?? 0) <= 15 && (proxyCheckRisk ?? 0) <= 15
+    }
+
+    var summaryLine: String {
+        "\(city), \(regionName), \(countryCode) · \(isp) · 时区 \(timezone)"
     }
 }

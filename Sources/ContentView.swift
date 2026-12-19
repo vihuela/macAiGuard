@@ -1,11 +1,16 @@
 import SwiftUI
+import AppKit
 
 struct ContentView: View {
     @StateObject private var state = AppState()
+    @State private var hoverXBadge = false
 
     private let bgDark = Color(red: 0.043, green: 0.067, blue: 0.125)
-    private let cardBg = Color(red: 0.075, green: 0.110, blue: 0.188)
+    private let sidebarBg = Color(red: 0.055, green: 0.082, blue: 0.149)
+    private let cardBg = Color(red: 0.078, green: 0.114, blue: 0.194)
     private let borderSubtle = Color.white.opacity(0.10)
+    private let cyan = Color(red: 0.22, green: 0.74, blue: 0.97)
+    private let emerald = Color(red: 0.20, green: 0.83, blue: 0.60)
 
     var body: some View {
         VStack(spacing: 0) {
@@ -14,8 +19,8 @@ struct ContentView: View {
 
             HStack(spacing: 0) {
                 leftSidebar
-                    .frame(width: 360)
-                    .background(Color(red: 0.055, green: 0.082, blue: 0.149))
+                    .frame(width: 392)
+                    .background(sidebarBg)
 
                 Divider().background(Color.white.opacity(0.08))
 
@@ -27,7 +32,7 @@ struct ContentView: View {
         }
         .background(bgDark)
         .preferredColorScheme(.dark)
-        .frame(minWidth: 1040, minHeight: 740)
+        .frame(minWidth: 1080, minHeight: 760)
         .onAppear {
             state.bootstrap()
         }
@@ -36,28 +41,21 @@ struct ContentView: View {
     // MARK: - Top Header
     private var topHeaderBar: some View {
         HStack(spacing: 14) {
-            // Brand Logo Badge
             ZStack {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(
                         LinearGradient(
-                            colors: [Color(red: 0.13, green: 0.83, blue: 0.93).opacity(0.22),
-                                     Color(red: 0.51, green: 0.55, blue: 0.97).opacity(0.22)],
+                            colors: [cyan.opacity(0.24), Color(red: 0.51, green: 0.55, blue: 0.97).opacity(0.24)],
                             startPoint: .topLeading, endPoint: .bottomTrailing
                         )
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(Color(red: 0.22, green: 0.74, blue: 0.97).opacity(0.45), lineWidth: 1)
+                            .stroke(cyan.opacity(0.48), lineWidth: 1)
                     )
                 Image(systemName: "shield.checkered")
                     .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: [Color(red: 0.22, green: 0.74, blue: 0.97), Color(red: 0.20, green: 0.83, blue: 0.60)],
-                            startPoint: .topLeading, endPoint: .bottomTrailing
-                        )
-                    )
+                    .foregroundStyle(LinearGradient(colors: [cyan, emerald], startPoint: .topLeading, endPoint: .bottomTrailing))
             }
             .frame(width: 40, height: 40)
 
@@ -67,21 +65,20 @@ struct ContentView: View {
                         .font(.system(size: 18, weight: .bold))
                         .foregroundColor(.white)
                     Text("AI 九头蛇守卫")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 11.5, weight: .semibold))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 2)
-                        .background(Color(red: 0.22, green: 0.74, blue: 0.97).opacity(0.16))
+                        .background(cyan.opacity(0.16))
                         .foregroundColor(Color(red: 0.49, green: 0.83, blue: 0.99))
                         .clipShape(Capsule())
                 }
-                Text("GPT · Gemini · Claude 独享住宅专线 + 双层硬熔断一键巡检配置工具")
+                Text("GPT · Gemini · Claude 独享住宅专线 + 多源 IP 体检 + 双层硬熔断")
                     .font(.system(size: 12))
                     .foregroundColor(.secondary)
             }
 
             Spacer()
 
-            // Health Summary Pill
             if !state.items.isEmpty {
                 HStack(spacing: 8) {
                     Circle()
@@ -104,7 +101,10 @@ struct ContentView: View {
                 .clipShape(Capsule())
             }
 
-            Button(action: { state.runFullScan() }) {
+            Button(action: {
+                state.runFullScan()
+                if !state.config.server.isEmpty { state.refreshIPPurity() }
+            }) {
                 HStack(spacing: 6) {
                     if state.isScanning {
                         ProgressView().controlSize(.small)
@@ -133,226 +133,479 @@ struct ContentView: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
-        .background(Color(red: 0.055, green: 0.082, blue: 0.149))
+        .background(sidebarBg)
     }
 
-    // MARK: - Left Sidebar (ISP Input + One-Click Apply + Manual Guide)
+    // MARK: - Left Sidebar with Smart Tab Switcher
     private var leftSidebar: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                // Quick Paste Card
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("快捷粘贴解析（IPRoyal 等）", systemImage: "doc.on.clipboard")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(Color(red: 0.49, green: 0.83, blue: 0.99))
-
-                    HStack(spacing: 6) {
-                        TextField("粘贴 HOST:PORT:USER:PASS", text: $state.quickPasteLine)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(size: 12, design: .monospaced))
-                        Button("解析") { state.parseQuickPaste() }
-                            .buttonStyle(.bordered)
-                            .disabled(state.quickPasteLine.trimmingCharacters(in: .whitespaces).isEmpty)
-                    }
-                    Text("支持一键拆解，若粘入 12323(HTTP) 会自动校正为 12324(SOCKS5)。")
-                        .font(.system(size: 11))
-                        .foregroundColor(.secondary)
+        VStack(spacing: 0) {
+            // Smart Tab Switcher: Overview vs First-time / Edit Config
+            Picker("", selection: $state.sidebarTab) {
+                ForEach(AppState.SidebarTab.allCases) { tab in
+                    Text(tab.rawValue).tag(tab)
                 }
-                .padding(12)
-                .background(cardBg)
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(borderSubtle, lineWidth: 1))
-                .cornerRadius(12)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+            .padding(.bottom, 10)
 
-                // ISP Config Form
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Label("静态住宅代理配置", systemImage: "network")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(.white)
-                        Spacer()
-                        if !state.config.server.isEmpty {
-                            Text("已识别")
-                                .font(.system(size: 10.5, weight: .bold))
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2)
-                                .background(CheckStatus.pass.color.opacity(0.18))
-                                .foregroundColor(CheckStatus.pass.color)
-                                .clipShape(Capsule())
-                        }
+            Divider().background(Color.white.opacity(0.07))
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if state.sidebarTab == .overview {
+                        overviewTabContent
+                    } else {
+                        setupTabContent
                     }
+                }
+                .padding(14)
+            }
+        }
+    }
 
-                    labeledField("静态住宅 IP") {
-                        HStack(spacing: 6) {
-                            TextField("例如 169.128.x.x", text: $state.config.server)
-                                .textFieldStyle(.roundedBorder)
-                                .font(.system(size: 12.5, design: .monospaced))
-                            Button("查地区") { state.lookupGeo() }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                        }
-                    }
+    // MARK: - Tab 1: Overview (IP Purity Multi-Source Card + Quick Summary + Isolation Guide)
+    @ViewBuilder
+    private var overviewTabContent: some View {
+        if state.config.server.isEmpty {
+            // Empty state prompts switching to Setup tab
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundColor(CheckStatus.warn.color)
+                    Text("尚未配置独享静态住宅代理")
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundColor(.white)
+                }
+                Text("切换到「首次 / 修改配置」标签页，粘贴你购买的静态住宅代理（HOST:PORT:USER:PASS），即可一键完成全套防封配置。")
+                    .font(.system(size: 12))
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(action: { state.sidebarTab = .setup }) {
+                    Label("前往首次配置向导", systemImage: "arrow.right.circle.fill")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 5)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(cyan)
+            }
+            .padding(14)
+            .background(cardBg)
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(CheckStatus.warn.color.opacity(0.4), lineWidth: 1))
+            .cornerRadius(12)
+        } else {
+            ipPurityCard
+            currentConfigSummaryCard
+        }
 
-                    if let geo = state.geoInfo {
-                        HStack(spacing: 6) {
-                            Image(systemName: geo.isCleanResidential ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                                .foregroundColor(geo.isCleanResidential ? CheckStatus.pass.color : CheckStatus.warn.color)
-                            Text(geo.summaryLine)
+        manualIsolationCard
+    }
+
+    // XBuding-inspired Multi-Source IP Purity & Fraud Score Card
+    private var ipPurityCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            // Card Header
+            HStack {
+                Label("IP 纯净度多源体检", systemImage: "waveform.path.ecg")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(cyan)
+                Spacer()
+                Button(action: { state.refreshIPPurity() }) {
+                    HStack(spacing: 4) {
+                        if state.isLoadingIP {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
                                 .font(.system(size: 11))
-                                .foregroundColor(.secondary)
-                                .lineLimit(2)
                         }
-                        .padding(8)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.white.opacity(0.04))
-                        .cornerRadius(8)
-                    }
-
-                    HStack(spacing: 10) {
-                        labeledField("SOCKS5 端口") {
-                            TextField("12324", text: $state.config.port)
-                                .textFieldStyle(.roundedBorder)
-                                .font(.system(size: 12.5, design: .monospaced))
-                        }
-                        .frame(width: 110)
-
-                        labeledField("时区（自动对齐）") {
-                            TextField("America/Los_Angeles", text: $state.config.timezone)
-                                .textFieldStyle(.roundedBorder)
-                                .font(.system(size: 12, design: .monospaced))
-                        }
-                    }
-
-                    if state.config.port.trimmingCharacters(in: .whitespaces) == "12323" {
-                        Text("⚠️ 警告：IPRoyal 12323(HTTP) 实测连 Claude/Gemini 会断开，请改为 12324(SOCKS5)！")
+                        Text("重测")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundColor(CheckStatus.fail.color)
                     }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                .disabled(state.isLoadingIP)
+            }
 
-                    labeledField("代理用户名") {
-                        TextField("输入代理用户名", text: $state.config.username)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(size: 12.5, design: .monospaced))
+            if let r = state.ipReport {
+                // Hero Grade + Score + IP
+                HStack(spacing: 14) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(r.gradeColor.opacity(0.16))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .stroke(r.gradeColor.opacity(0.55), lineWidth: 1.5)
+                            )
+                        VStack(spacing: 0) {
+                            Text("\(r.grade) 级")
+                                .font(.system(size: 20, weight: .heavy))
+                                .foregroundColor(r.gradeColor)
+                            Text("\(r.purityScore) 分")
+                                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                .foregroundColor(r.gradeColor.opacity(0.9))
+                        }
                     }
+                    .frame(width: 68, height: 60)
 
-                    labeledField("代理密码") {
+                    VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
-                            if state.showPassword {
-                                TextField("输入代理密码", text: $state.config.password)
-                                    .textFieldStyle(.roundedBorder)
-                                    .font(.system(size: 12.5, design: .monospaced))
-                            } else {
-                                SecureField("输入代理密码", text: $state.config.password)
-                                    .textFieldStyle(.roundedBorder)
-                                    .font(.system(size: 12.5, design: .monospaced))
-                            }
-                            Button(action: { state.showPassword.toggle() }) {
-                                Image(systemName: state.showPassword ? "eye.slash" : "eye")
+                            Text(r.ip)
+                                .font(.system(size: 16, weight: .bold, design: .monospaced))
+                                .foregroundColor(.white)
+                            Button(action: { state.copyText(r.ip, label: "静态住宅 IP") }) {
+                                Image(systemName: "doc.on.doc")
+                                    .font(.system(size: 11))
                             }
                             .buttonStyle(.borderless)
                             .foregroundColor(.secondary)
+                            .help("复制 IP")
                         }
+                        Text(r.gradeLabel)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(r.gradeColor)
+                        Text("\(r.city), \(r.regionName) · \(r.countryCode) \(r.zip)")
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
                     }
+                    Spacer(minLength: 0)
+                }
 
-                    DisclosureGroup("本机路径与高级探测（已自动识别）", isExpanded: $state.showAdvanced) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            labeledField("Clash 本地端口") {
-                                TextField("7897", text: $state.config.clashPort)
-                                    .textFieldStyle(.roundedBorder)
-                                    .font(.system(size: 12, design: .monospaced))
-                            }
-                            labeledField("真实 Claude 二进制路径") {
-                                TextField("/opt/homebrew/bin/claude", text: $state.config.realClaudePath)
-                                    .textFieldStyle(.roundedBorder)
-                                    .font(.system(size: 11.5, design: .monospaced))
-                            }
-                            labeledField("当前活跃网卡") {
-                                TextField("Wi-Fi", text: $state.config.activeNetworkService)
-                                    .textFieldStyle(.roundedBorder)
-                                    .font(.system(size: 12))
-                            }
-                        }
-                        .padding(.top, 6)
+                // 3-Column Fraud & Risk Scores
+                HStack(spacing: 8) {
+                    scoreMetricBox(
+                        title: "Scamalytics",
+                        value: r.scamalyticsScore.map { "\($0)/100" } ?? "--",
+                        sub: r.scamalyticsRisk.map { $0 == "low" ? "低风险" : $0 } ?? "查询中",
+                        good: (r.scamalyticsScore ?? 0) <= 15
+                    )
+                    scoreMetricBox(
+                        title: "ProxyCheck",
+                        value: r.proxyCheckRisk.map { "\($0)/100" } ?? "--",
+                        sub: r.proxyCheckProxy ? "标记代理" : "无代理",
+                        good: !r.proxyCheckProxy && (r.proxyCheckRisk ?? 0) <= 15
+                    )
+                    scoreMetricBox(
+                        title: "属性核验",
+                        value: r.hosting ? "机房段" : "非机房",
+                        sub: r.ipApiProxy ? "Proxy" : "原生ISP",
+                        good: !r.hosting && !r.ipApiProxy
+                    )
+                }
+
+                // Multi-Dimension Metadata Grid (like ip.xbuding.com)
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                    metaCell("IP 范围 (CIDR)", r.cidrRange.isEmpty ? "—" : r.cidrRange)
+                    metaCell("时区对齐", r.timezone)
+                    metaCell("ASN 自治系统", r.asn.isEmpty ? "—" : r.asn)
+                    metaCell("ISP 运营商", r.isp.isEmpty ? "—" : r.isp)
+                    metaCell("所属组织", r.org.isEmpty ? "—" : r.org)
+                    metaCell("同段异常 / rDNS", "\(r.devicesOnIP ?? 0)/\(r.devicesOnSubnet ?? 0) · \(r.rdns.isEmpty ? "无PTR" : r.rdns)")
+                }
+
+                // Cross-source verification bar + XBuding deep link
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Text("多源交叉:")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundColor(.secondary)
+                        Text("ip-api \(r.ipApiLocation)")
+                            .font(.system(size: 10.5, design: .monospaced))
+                            .foregroundColor(emerald)
+                        Text("·")
+                            .foregroundColor(.secondary)
+                        Text("ProxyCheck \(r.proxyCheckLocation)")
+                            .font(.system(size: 10.5, design: .monospaced))
+                            .foregroundColor(emerald)
                     }
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(.secondary)
+                    .lineLimit(1)
 
-                    Button(action: { state.applyAll() }) {
-                        HStack {
-                            if state.isApplying {
-                                ProgressView().controlSize(.small)
-                            } else {
-                                Image(systemName: "bolt.shield.fill")
-                            }
-                            Text(state.isApplying ? "正在部署配置并自检..." : "一键应用全部配置并自检")
-                                .font(.system(size: 13.5, weight: .bold))
+                    Button(action: { state.openURL("https://ip.xbuding.com/") }) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "arrow.up.right.square")
+                                .font(.system(size: 11))
+                            Text("打开 ip.xbuding.com 查看更多维度")
+                                .font(.system(size: 11.5, weight: .medium))
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
+                        .padding(.vertical, 4)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Color(red: 0.06, green: 0.65, blue: 0.50))
-                    .disabled(state.isApplying || !state.config.isISPComplete || state.config.port.trimmingCharacters(in: .whitespaces) == "12323")
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
                 }
-                .padding(14)
-                .background(cardBg)
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(borderSubtle, lineWidth: 1))
-                .cornerRadius(12)
-
-                // Manual Isolation & Red Lines Card
-                VStack(alignment: .leading, spacing: 9) {
-                    Label("手动隔离 2 步与四条红线", systemImage: "hand.raised.fill")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(Color(red: 0.99, green: 0.73, blue: 0.45))
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("1. RoxyBrowser 隐私浏览器：新建独立窗口，代理填 SOCKS5 127.0.0.1:\(state.config.clashPort)，时区自定义 \(state.config.timezone)，禁定位与 WebRTC。")
-                        Text("2. 首次 CLI 授权：绝不在主力 Chrome 授权！复制下方命令在终端运行，把输出的链接粘进 RoxyBrowser 点 Authorize：")
-                    }
-                    .font(.system(size: 11.5))
-                    .foregroundColor(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                    HStack {
-                        Text("BROWSER=echo claude auth login --claudeai")
-                            .font(.system(size: 10.5, design: .monospaced))
-                            .foregroundColor(Color(red: 0.73, green: 0.90, blue: 0.99))
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Spacer()
-                        Button("复制") {
-                            state.copyText("BROWSER=echo claude auth login --claudeai", label: "OAuth 桥接命令")
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
-                    }
-                    .padding(8)
-                    .background(Color.black.opacity(0.35))
-                    .cornerRadius(8)
-
-                    Divider().background(Color.white.opacity(0.08))
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("• Clash 顶部永远保持「规则模式」，切地区只改 Proxies")
-                        Text("• 住宅出口严禁切 IPRoyal HTTP 12323")
-                        Text("• 别乱领 Claude 官方送的免费额度（「鸡蛋」）")
-                        Text("• 主力 Chrome 永不登录 Claude，绝不共 IP 帮他人注册")
-                    }
-                    .font(.system(size: 11))
-                    .foregroundColor(Color.white.opacity(0.72))
+            } else {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text("正在并行查询 ip-api / ProxyCheck / Scamalytics...")
+                        .font(.system(size: 12))
+                        .foregroundColor(.secondary)
                 }
-                .padding(14)
-                .background(Color(red: 0.12, green: 0.09, blue: 0.11))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(red: 0.97, green: 0.45, blue: 0.32).opacity(0.32), lineWidth: 1))
-                .cornerRadius(12)
+                .padding(.vertical, 14)
             }
-            .padding(14)
         }
+        .padding(14)
+        .background(
+            LinearGradient(
+                colors: [Color(red: 0.082, green: 0.125, blue: 0.215), cardBg],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+        )
+        .overlay(RoundedRectangle(cornerRadius: 13).stroke(cyan.opacity(0.32), lineWidth: 1))
+        .cornerRadius(13)
+    }
+
+    // Compact summary of currently active local wiring
+    private var currentConfigSummaryCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label("当前已配链路摘要", systemImage: "link.circle.fill")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundColor(.white)
+                Spacer()
+                Button("修改配置") { state.sidebarTab = .setup }
+                    .buttonStyle(.borderless)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundColor(cyan)
+            }
+
+            HStack(spacing: 6) {
+                summaryChip("SOCKS5 :\(state.config.port)", color: emerald)
+                summaryChip("Clash :\(state.config.clashPort)", color: cyan)
+                summaryChip("网卡 \(state.config.activeNetworkService)", color: Color(red: 0.65, green: 0.71, blue: 0.99))
+            }
+            Text("Claude 二进制: \(state.config.realClaudePath)")
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .padding(12)
+        .background(cardBg)
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(borderSubtle, lineWidth: 1))
+        .cornerRadius(12)
+    }
+
+    // MARK: - Tab 2: First-time Setup / Edit Config
+    @ViewBuilder
+    private var setupTabContent: some View {
+        // Quick Paste Card
+        VStack(alignment: .leading, spacing: 8) {
+            Label("快捷粘贴解析（IPRoyal 等）", systemImage: "doc.on.clipboard")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundColor(Color(red: 0.49, green: 0.83, blue: 0.99))
+
+            HStack(spacing: 6) {
+                TextField("粘贴 HOST:PORT:USER:PASS", text: $state.quickPasteLine)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 12, design: .monospaced))
+                Button("解析") { state.parseQuickPaste() }
+                    .buttonStyle(.bordered)
+                    .disabled(state.quickPasteLine.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            Text("支持一键拆解，若粘入 12323(HTTP) 会自动校正为 12324(SOCKS5)。")
+                .font(.system(size: 11))
+                .foregroundColor(.secondary)
+        }
+        .padding(12)
+        .background(cardBg)
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(borderSubtle, lineWidth: 1))
+        .cornerRadius(12)
+
+        // ISP Config Form
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("静态住宅代理参数", systemImage: "network")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(.white)
+                Spacer()
+                if state.config.isISPComplete {
+                    Text("已填写")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(emerald.opacity(0.18))
+                        .foregroundColor(emerald)
+                        .clipShape(Capsule())
+                }
+            }
+
+            labeledField("静态住宅 IP") {
+                HStack(spacing: 6) {
+                    TextField("例如 169.128.x.x", text: $state.config.server)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 12.5, design: .monospaced))
+                    Button("测纯净度") { state.refreshIPPurity() }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
+            }
+
+            if let r = state.ipReport {
+                HStack(spacing: 6) {
+                    Image(systemName: r.isCleanResidential ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .foregroundColor(r.gradeColor)
+                    Text("\(r.grade)级(\(r.purityScore)分) · \(r.summaryLine)")
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                        .lineLimit(2)
+                }
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.white.opacity(0.04))
+                .cornerRadius(8)
+            }
+
+            HStack(spacing: 10) {
+                labeledField("SOCKS5 端口") {
+                    TextField("12324", text: $state.config.port)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 12.5, design: .monospaced))
+                }
+                .frame(width: 115)
+
+                labeledField("时区（自动对齐）") {
+                    TextField("America/Los_Angeles", text: $state.config.timezone)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 12, design: .monospaced))
+                }
+            }
+
+            if state.config.port.trimmingCharacters(in: .whitespaces) == "12323" {
+                Text("⚠️ 警告：IPRoyal 12323(HTTP) 实测连 Claude/Gemini 会断开，请改为 12324(SOCKS5)！")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(CheckStatus.fail.color)
+            }
+
+            labeledField("代理用户名") {
+                TextField("输入代理用户名", text: $state.config.username)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 12.5, design: .monospaced))
+            }
+
+            labeledField("代理密码") {
+                HStack(spacing: 6) {
+                    if state.showPassword {
+                        TextField("输入代理密码", text: $state.config.password)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 12.5, design: .monospaced))
+                    } else {
+                        SecureField("输入代理密码", text: $state.config.password)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 12.5, design: .monospaced))
+                    }
+                    Button(action: { state.showPassword.toggle() }) {
+                        Image(systemName: state.showPassword ? "eye.slash" : "eye")
+                    }
+                    .buttonStyle(.borderless)
+                    .foregroundColor(.secondary)
+                }
+            }
+
+            DisclosureGroup("本机路径与高级探测（已自动识别）", isExpanded: $state.showAdvanced) {
+                VStack(alignment: .leading, spacing: 8) {
+                    labeledField("Clash 本地端口") {
+                        TextField("7897", text: $state.config.clashPort)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 12, design: .monospaced))
+                    }
+                    labeledField("真实 Claude 二进制路径") {
+                        TextField("/opt/homebrew/bin/claude", text: $state.config.realClaudePath)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 11.5, design: .monospaced))
+                    }
+                    labeledField("当前活跃网卡") {
+                        TextField("Wi-Fi", text: $state.config.activeNetworkService)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 12))
+                    }
+                }
+                .padding(.top, 6)
+            }
+            .font(.system(size: 12, weight: .medium))
+            .foregroundColor(.secondary)
+
+            Button(action: { state.applyAll() }) {
+                HStack {
+                    if state.isApplying {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "bolt.shield.fill")
+                    }
+                    Text(state.isApplying ? "正在部署配置并自检..." : "一键应用全部配置并自检")
+                        .font(.system(size: 13.5, weight: .bold))
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(Color(red: 0.06, green: 0.65, blue: 0.50))
+            .disabled(state.isApplying || !state.config.isISPComplete || state.config.port.trimmingCharacters(in: .whitespaces) == "12323")
+
+            Text("写入前自动备份原配置至 ~/.ai-hydra-guard-backups/，随时可点右上角还原。")
+                .font(.system(size: 10.5))
+                .foregroundColor(.secondary)
+        }
+        .padding(14)
+        .background(cardBg)
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(borderSubtle, lineWidth: 1))
+        .cornerRadius(12)
+    }
+
+    // Shared Manual Isolation & 4 Red Lines Card
+    private var manualIsolationCard: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Label("手动隔离 2 步与四条红线", systemImage: "hand.raised.fill")
+                .font(.system(size: 12.5, weight: .bold))
+                .foregroundColor(Color(red: 0.99, green: 0.73, blue: 0.45))
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text("1. RoxyBrowser：代理填 SOCKS5 127.0.0.1:\(state.config.clashPort)，时区自定义 \(state.config.timezone)，禁定位与 WebRTC。")
+                Text("2. 首次 CLI 授权：绝不在主力 Chrome 点授权！终端运行下方命令，把链接粘进 RoxyBrowser 点 Authorize：")
+            }
+            .font(.system(size: 11.5))
+            .foregroundColor(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+
+            HStack {
+                Text("BROWSER=echo claude auth login --claudeai")
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundColor(Color(red: 0.73, green: 0.90, blue: 0.99))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer()
+                Button("复制") {
+                    state.copyText("BROWSER=echo claude auth login --claudeai", label: "OAuth 桥接命令")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+            }
+            .padding(8)
+            .background(Color.black.opacity(0.35))
+            .cornerRadius(8)
+
+            Divider().background(Color.white.opacity(0.08))
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("• Clash 顶部永远保持「规则模式」，切地区只改 Proxies")
+                Text("• 住宅出口严禁切 IPRoyal HTTP 12323")
+                Text("• 别乱领 Claude 官方送的免费额度（「鸡蛋」）")
+                Text("• 主力 Chrome 永不登录 Claude，绝不共 IP 帮他人注册")
+            }
+            .font(.system(size: 11))
+            .foregroundColor(Color.white.opacity(0.74))
+        }
+        .padding(13)
+        .background(Color(red: 0.12, green: 0.09, blue: 0.11))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(red: 0.97, green: 0.45, blue: 0.32).opacity(0.32), lineWidth: 1))
+        .cornerRadius(12)
     }
 
     // MARK: - Right Checklist Pane
     private var rightChecklistPane: some View {
         VStack(spacing: 0) {
-            // Filter bar
             HStack(spacing: 10) {
                 Text("全链路防封与性能逐项巡检")
                     .font(.system(size: 15, weight: .bold))
@@ -403,7 +656,7 @@ struct ContentView: View {
             HStack(spacing: 8) {
                 Image(systemName: category.icon)
                     .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(Color(red: 0.22, green: 0.74, blue: 0.97))
+                    .foregroundColor(cyan)
                 Text(category.rawValue)
                     .font(.system(size: 13.5, weight: .bold))
                     .foregroundColor(Color(red: 0.89, green: 0.93, blue: 0.98))
@@ -462,7 +715,6 @@ struct ContentView: View {
                 }
             }
 
-            // Show clear Chinese guidance automatically whenever item is FAIL or WARN!
             if item.status == .fail || item.status == .warn {
                 HStack(alignment: .top, spacing: 6) {
                     Image(systemName: "lightbulb.fill")
@@ -493,9 +745,9 @@ struct ContentView: View {
         .cornerRadius(11)
     }
 
-    // MARK: - Bottom Status Banner
+    // MARK: - Bottom Status Banner with Glowing Clickable X Badge
     private var bottomStatusBanner: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             Image(systemName: state.bannerIsError ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
                 .foregroundColor(state.bannerIsError ? CheckStatus.fail.color : CheckStatus.pass.color)
             Text(state.statusBanner)
@@ -503,13 +755,108 @@ struct ContentView: View {
                 .foregroundColor(.white.opacity(0.88))
                 .lineLimit(1)
             Spacer()
-            Text("v1.0 · by @hey_matcha404")
+
+            Text("v1.1")
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundColor(.secondary)
+
+            // Highlighted Glowing Clickable X Profile Badge
+            Button(action: { state.openURL("https://x.com/hey_matcha404") }) {
+                HStack(spacing: 6) {
+                    Text("𝕏")
+                        .font(.system(size: 12.5, weight: .heavy))
+                        .foregroundColor(.white)
+                    Text("抹茶拿铁")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundColor(.white)
+                    Text("@hey_matcha404")
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .foregroundColor(Color(red: 0.49, green: 0.88, blue: 1.0))
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(emerald)
+                }
+                .padding(.horizontal, 11)
+                .padding(.vertical, 4)
+                .background(
+                    LinearGradient(
+                        colors: [
+                            cyan.opacity(hoverXBadge ? 0.34 : 0.20),
+                            Color(red: 0.51, green: 0.55, blue: 0.97).opacity(hoverXBadge ? 0.34 : 0.20)
+                        ],
+                        startPoint: .leading, endPoint: .trailing
+                    )
+                )
+                .overlay(
+                    Capsule()
+                        .stroke(
+                            LinearGradient(colors: [cyan.opacity(0.9), emerald.opacity(0.85)], startPoint: .leading, endPoint: .trailing),
+                            lineWidth: 1.2
+                        )
+                )
+                .clipShape(Capsule())
+                .shadow(color: cyan.opacity(hoverXBadge ? 0.55 : 0.28), radius: hoverXBadge ? 8 : 5)
+            }
+            .buttonStyle(.plain)
+            .onHover { hovering in
+                hoverXBadge = hovering
+                if hovering { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+            }
+            .help("点击打开抹茶拿铁的 X 主页 (https://x.com/hey_matcha404)")
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(Color(red: 0.055, green: 0.082, blue: 0.149))
+        .padding(.vertical, 7)
+        .background(sidebarBg)
+    }
+
+    // MARK: - Small Reusable UI Components
+    private func scoreMetricBox(title: String, value: String, sub: String, good: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundColor(.secondary)
+            Text(value)
+                .font(.system(size: 14, weight: .bold, design: .monospaced))
+                .foregroundColor(good ? emerald : CheckStatus.warn.color)
+            Text(sub)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundColor(good ? emerald.opacity(0.85) : CheckStatus.warn.color)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.black.opacity(0.28))
+        .overlay(RoundedRectangle(cornerRadius: 9).stroke(good ? emerald.opacity(0.25) : CheckStatus.warn.color.opacity(0.35), lineWidth: 1))
+        .cornerRadius(9)
+    }
+
+    private func metaCell(_ key: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(key)
+                .font(.system(size: 10))
+                .foregroundColor(.secondary)
+            Text(value)
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .foregroundColor(Color.white.opacity(0.92))
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.white.opacity(0.035))
+        .cornerRadius(7)
+    }
+
+    private func summaryChip(_ text: String, color: Color) -> some View {
+        Text(text)
+            .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(color.opacity(0.14))
+            .foregroundColor(color)
+            .clipShape(Capsule())
     }
 
     private func filterLabel(_ mode: AppState.FilterMode) -> String {
