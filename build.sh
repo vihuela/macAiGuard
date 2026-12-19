@@ -2,13 +2,23 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
-if [ "${1:-}" = "--local" ]; then
+MODE="install"
+UNIVERSAL=0
+
+for arg in "$@"; do
+  case "$arg" in
+    --local) MODE="local" ;;
+    --universal) UNIVERSAL=1 ;;
+  esac
+done
+
+if [ "$MODE" = "local" ]; then
   APP="$ROOT/AIHydraGuard.app"
 else
   APP="/Applications/AIHydraGuard.app"
+  pkill -x AIHydraGuard 2>/dev/null || true
 fi
 
-pkill -x AIHydraGuard 2>/dev/null || true
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
@@ -49,19 +59,35 @@ if [ -f "$ROOT/assets/AppIcon.icns" ]; then
   cp "$ROOT/assets/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 fi
 
-ARCH="$(uname -m)"
-TARGET="${ARCH}-apple-macos13.0"
+SOURCES=(
+  "$ROOT/Sources/Models.swift"
+  "$ROOT/Sources/SystemEngine.swift"
+  "$ROOT/Sources/AppState.swift"
+  "$ROOT/Sources/ContentView.swift"
+  "$ROOT/Sources/AIHydraGuardApp.swift"
+)
 
-echo "==> Compiling AI Hydra Guard ($TARGET)..."
-swiftc -O -parse-as-library \
-  -target "$TARGET" \
-  "$ROOT/Sources/Models.swift" \
-  "$ROOT/Sources/SystemEngine.swift" \
-  "$ROOT/Sources/AppState.swift" \
-  "$ROOT/Sources/ContentView.swift" \
-  "$ROOT/Sources/AIHydraGuardApp.swift" \
-  -framework SwiftUI -framework AppKit -framework Foundation \
-  -o "$APP/Contents/MacOS/AIHydraGuard"
+if [ "$UNIVERSAL" -eq 1 ]; then
+  TMPDIR_BUILD="$(mktemp -d)"
+  trap 'rm -rf "$TMPDIR_BUILD"' EXIT
+  echo "==> Compiling Universal Binary (arm64 + x86_64)..."
+  swiftc -O -parse-as-library -target arm64-apple-macos13.0 "${SOURCES[@]}" \
+    -framework SwiftUI -framework AppKit -framework Foundation \
+    -o "$TMPDIR_BUILD/AIHydraGuard-arm64"
+  swiftc -O -parse-as-library -target x86_64-apple-macos13.0 "${SOURCES[@]}" \
+    -framework SwiftUI -framework AppKit -framework Foundation \
+    -o "$TMPDIR_BUILD/AIHydraGuard-x86_64"
+  lipo -create -output "$APP/Contents/MacOS/AIHydraGuard" \
+    "$TMPDIR_BUILD/AIHydraGuard-arm64" "$TMPDIR_BUILD/AIHydraGuard-x86_64"
+  lipo -info "$APP/Contents/MacOS/AIHydraGuard"
+else
+  ARCH="$(uname -m)"
+  TARGET="${ARCH}-apple-macos13.0"
+  echo "==> Compiling AI Hydra Guard ($TARGET)..."
+  swiftc -O -parse-as-library -target "$TARGET" "${SOURCES[@]}" \
+    -framework SwiftUI -framework AppKit -framework Foundation \
+    -o "$APP/Contents/MacOS/AIHydraGuard"
+fi
 
 xattr -cr "$APP"
 codesign --force --deep --sign - "$APP"
