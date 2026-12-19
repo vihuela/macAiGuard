@@ -1,8 +1,8 @@
 import SwiftUI
 import AppKit
 
-/// Telegram-style interactive spoiler mask: blurred + speckled frosted overlay by default;
-/// click to reveal or re-hide individual sensitive values.
+/// Telegram-style animated particle spoiler: twinkling drifting stardust veil by default;
+/// click to smoothly disperse particles and reveal the value (click again to re-hide).
 struct SpoilerValue: View {
     let text: String
     let isRevealed: Bool
@@ -19,44 +19,83 @@ struct SpoilerValue: View {
                 .foregroundColor(color)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .blur(radius: isRevealed ? 0 : 6.5)
-                .opacity(isRevealed ? 1 : 0.42)
+                .blur(radius: isRevealed ? 0 : 7.0)
+                .opacity(isRevealed ? 1 : 0.30)
 
-            if !isRevealed {
+            // Animated Telegram-style shimmering particle cloud overlay
+            TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: isRevealed)) { timeline in
+                let t = timeline.date.timeIntervalSinceReferenceDate
                 ZStack {
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(Color(red: 0.14, green: 0.22, blue: 0.34).opacity(isHovered ? 0.72 : 0.82))
-                    // Subtle Telegram-like speckle dots
+                        .fill(Color(red: 0.11, green: 0.18, blue: 0.29).opacity(isHovered ? 0.74 : 0.86))
+
                     Canvas { ctx, size in
-                        let step: CGFloat = 6
-                        var idx = 0
-                        var y: CGFloat = 3
-                        while y < size.height - 2 {
-                            var x: CGFloat = 4 + CGFloat((idx * 3) % 5)
-                            while x < size.width - 3 {
-                                let hash = (idx * 37 + Int(x) * 13 + Int(y) * 29) % 100
-                                if hash < 55 {
-                                    let alpha = 0.22 + Double(hash % 35) / 100.0
-                                    let r = CGRect(x: x, y: y, width: 1.7, height: 1.7)
-                                    ctx.fill(Path(ellipseIn: r), with: .color(Color(red: 0.62, green: 0.85, blue: 0.99).opacity(alpha)))
-                                }
-                                x += step
-                                idx += 1
-                            }
-                            y += step
+                        guard size.width > 4 && size.height > 4 else { return }
+
+                        // 1. Subtle diagonal shimmer wave sweeping across the spoiler
+                        let waveCycle = (t * 0.45).truncatingRemainder(dividingBy: 1.8) - 0.4
+                        let waveX = CGFloat(waveCycle) * size.width
+                        let shimmerRect = CGRect(x: waveX - 28, y: 0, width: 56, height: size.height)
+                        ctx.fill(
+                            Path(shimmerRect),
+                            with: .linearGradient(
+                                Gradient(colors: [
+                                    .clear,
+                                    Color(red: 0.45, green: 0.85, blue: 1.0).opacity(0.14),
+                                    .clear
+                                ]),
+                                startPoint: CGPoint(x: shimmerRect.minX, y: 0),
+                                endPoint: CGPoint(x: shimmerRect.maxX, y: size.height)
+                            )
+                        )
+
+                        // 2. Drifting & twinkling Telegram spoiler particles
+                        let count = max(18, min(95, Int((size.width * size.height) / 34.0)))
+                        for i in 0..<count {
+                            // Deterministic pseudo-random seed per particle
+                            let s1 = Double((i * 73 + 19) % 997) / 997.0
+                            let s2 = Double((i * 151 + 43) % 991) / 991.0
+                            let s3 = Double((i * 211 + 89) % 983) / 983.0
+
+                            let vx = (s1 - 0.5) * 14.0      // gentle horizontal drift px/s
+                            let vy = (s2 - 0.5) * 9.0       // gentle vertical drift px/s
+                            let phase = s3 * Double.pi * 2.0
+                            let freq = 2.6 + s1 * 2.8       // twinkle speed
+
+                            // Wrap smoothly inside pill bounds
+                            let rawX = (s1 * Double(size.width) + vx * t).truncatingRemainder(dividingBy: Double(size.width))
+                            let rawY = (s2 * Double(size.height) + vy * t + sin(t * 1.9 + phase) * 2.0).truncatingRemainder(dividingBy: Double(size.height))
+                            let px = CGFloat(rawX < 0 ? rawX + Double(size.width) : rawX)
+                            let py = CGFloat(rawY < 0 ? rawY + Double(size.height) : rawY)
+
+                            let twinkle = 0.5 + 0.5 * sin(t * freq + phase)
+                            let alpha = 0.18 + 0.76 * twinkle
+                            let radius = CGFloat(0.85 + 0.85 * twinkle)
+
+                            let dotColor: Color = (i % 5 == 0)
+                                ? Color.white.opacity(alpha)
+                                : ((i % 3 == 0)
+                                    ? Color(red: 0.35, green: 0.92, blue: 0.78).opacity(alpha)
+                                    : Color(red: 0.52, green: 0.84, blue: 1.0).opacity(alpha))
+
+                            let dotRect = CGRect(x: px - radius, y: py - radius, width: radius * 2, height: radius * 2)
+                            ctx.fill(Path(ellipseIn: dotRect), with: .color(dotColor))
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                 }
                 .overlay(
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .stroke(Color(red: 0.35, green: 0.75, blue: 0.98).opacity(isHovered ? 0.55 : 0.26), lineWidth: 0.8)
+                        .stroke(Color(red: 0.35, green: 0.78, blue: 0.98).opacity(isHovered ? 0.62 : 0.28), lineWidth: 0.9)
                 )
             }
+            .scaleEffect(isRevealed ? 1.05 : 1.0)
+            .opacity(isRevealed ? 0.0 : 1.0)
+            .allowsHitTesting(!isRevealed)
         }
         .contentShape(Rectangle())
         .onTapGesture {
-            withAnimation(.easeInOut(duration: 0.16)) {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
                 onTap()
             }
         }
@@ -64,7 +103,7 @@ struct SpoilerValue: View {
             isHovered = h
             if h { NSCursor.pointingHand.push() } else { NSCursor.pop() }
         }
-        .help(isRevealed ? "点击重新打码隐藏" : "已打码防截图泄露 · 点击临时显示")
+        .help(isRevealed ? "点击重新隐藏（粒子重新聚合）" : "已开启 Telegram 粒子打码 · 点击散开查看")
     }
 }
 
@@ -868,7 +907,7 @@ struct ContentView: View {
                 .lineLimit(1)
             Spacer()
 
-            Text("v1.2")
+            Text("v1.3")
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundColor(.secondary)
 
