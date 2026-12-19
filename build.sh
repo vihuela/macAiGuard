@@ -2,8 +2,13 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
-APP="$ROOT/AIHydraGuard.app"
+if [ "${1:-}" = "--local" ]; then
+  APP="$ROOT/AIHydraGuard.app"
+else
+  APP="/Applications/AIHydraGuard.app"
+fi
 
+pkill -x AIHydraGuard 2>/dev/null || true
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
