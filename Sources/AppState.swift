@@ -21,10 +21,22 @@ final class AppState: ObservableObject {
     @Published var backups: [String] = []
     @Published var filterMode: FilterMode = .all
     @Published var sidebarTab: SidebarTab = .overview
+    @Published var displayMode: DisplayMode = .pro
     @Published var privacyMode: Bool = true
     @Published var revealedKeys: Set<String> = []
     @Published var showPassword: Bool = false
     @Published var showAdvanced: Bool = false
+
+    var isPlain: Bool { displayMode == .plain }
+
+    func setDisplayMode(_ mode: DisplayMode) {
+        displayMode = mode
+        if mode == .plain {
+            setBanner("已切换到「大白话模式」：隐藏底层专业术语，用通俗中文展示每项安全状态", isError: false)
+        } else {
+            setBanner("已切换到「专业模式」：完整展示 Clash / TUN / CIDR / ASN 等全部技术参数", isError: false)
+        }
+    }
 
     func isRevealed(_ key: String) -> Bool {
         !privacyMode || revealedKeys.contains(key)
@@ -43,9 +55,9 @@ final class AppState: ObservableObject {
         privacyMode.toggle()
         if privacyMode {
             revealedKeys.removeAll()
-            setBanner("已开启截图隐私打码模式（IP / 网段 / 账号自动模糊，点击单项可临时查看）", isError: false)
+            setBanner(isPlain ? "已开启截图防泄密（专属地址自动遮罩，点一下可临时查看）" : "已开启截图隐私打码模式（IP / 网段 / 账号自动模糊，点击单项可临时查看）", isError: false)
         } else {
-            setBanner("已临时显示全部明文信息（截图分享前建议重新开启隐私模式）", isError: false)
+            setBanner(isPlain ? "已显示真实地址（发截图给别人前记得重新遮住）" : "已临时显示全部明文信息（截图分享前建议重新开启隐私模式）", isError: false)
         }
     }
 
@@ -197,7 +209,12 @@ final class AppState: ObservableObject {
                     }
                     self.scanCompletedCount = self.items.filter { $0.status != .checking }.count
                     self.activeScanCategory = self.items.first(where: { $0.status == .checking })?.category
-                    self.setBanner("正在自检：\(item.category.rawValue)（\(self.scanCompletedCount)/\(self.scanTotalCount)）", isError: false)
+                    self.setBanner(
+                        self.isPlain
+                            ? "正在检查：\(PlainCopy.categoryTitle(item.category, mode: .plain))（\(self.scanCompletedCount)/\(self.scanTotalCount)）"
+                            : "正在自检：\(item.category.rawValue)（\(self.scanCompletedCount)/\(self.scanTotalCount)）",
+                        isError: false
+                    )
                 }
             }
             let bks = SystemEngine.listBackups()
@@ -213,9 +230,19 @@ final class AppState: ObservableObject {
                 let fails = scanned.filter { $0.status == .fail }.count
                 let warns = scanned.filter { $0.status == .warn }.count
                 if fails == 0 && warns == 0 {
-                    self.setBanner("全量自检完成：\(scanned.count)/\(scanned.count) 全部绿灯，环境非常健康！", isError: false)
+                    self.setBanner(
+                        self.isPlain
+                            ? "全部检查完成：\(scanned.count) 项全部安全，可以放心使用 AI！"
+                            : "全量自检完成：\(scanned.count)/\(scanned.count) 全部绿灯，环境非常健康！",
+                        isError: false
+                    )
                 } else {
-                    self.setBanner("自检完成：\(scanned.count - fails - warns)/\(scanned.count) 通过，\(fails) 项未配置（红灯），\(warns) 项可优化，可直接点右侧按钮修复。", isError: fails > 0)
+                    self.setBanner(
+                        self.isPlain
+                            ? "检查完成：有 \(fails + warns) 项需要注意，点对应右侧按钮即可一键修好。"
+                            : "自检完成：\(scanned.count - fails - warns)/\(scanned.count) 通过，\(fails) 项未配置（红灯），\(warns) 项可优化，可直接点右侧按钮修复。",
+                        isError: fails > 0
+                    )
                 }
             }
         }

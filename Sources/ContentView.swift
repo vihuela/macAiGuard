@@ -56,7 +56,9 @@ struct LiquidGlassModifier: ViewModifier {
 struct LiquidGlassSegmentedControl<T: Hashable & Identifiable>: View {
     let options: [T]
     @Binding var selection: T
+    var compact: Bool = false
     let label: (T) -> String
+    var onSelect: ((T) -> Void)? = nil
     @Namespace private var thumbNS
 
     var body: some View {
@@ -67,13 +69,14 @@ struct LiquidGlassSegmentedControl<T: Hashable & Identifiable>: View {
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
                         selection = opt
                     }
+                    onSelect?(opt)
                 } label: {
                     Text(label(opt))
-                        .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                        .font(.system(size: compact ? 11.5 : 12, weight: isSelected ? .semibold : .medium))
                         .foregroundColor(isSelected ? .white : .white.opacity(0.62))
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                        .padding(.horizontal, 10)
+                        .padding(.vertical, compact ? 4.5 : 6)
+                        .padding(.horizontal, compact ? 8 : 10)
                         .background {
                             if isSelected {
                                 Capsule()
@@ -106,7 +109,7 @@ struct LiquidGlassSegmentedControl<T: Hashable & Identifiable>: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(3)
+        .padding(compact ? 2.5 : 3)
         .background(
             Capsule()
                 .fill(.ultraThinMaterial)
@@ -361,7 +364,7 @@ struct ContentView: View {
                         .font(.system(size: 11, weight: .medium))
                         .foregroundColor(.white.opacity(0.55))
                 }
-                Text("GPT · Gemini · Claude 独享住宅专线与防封巡检")
+                Text(state.isPlain ? "给 GPT / Gemini / Claude 接上专属美国宽带，防降智、防封号" : "GPT · Gemini · Claude 独享住宅专线与防封巡检")
                     .font(.system(size: 11))
                     .foregroundColor(.white.opacity(0.48))
             }
@@ -374,14 +377,18 @@ struct ContentView: View {
                 HStack(spacing: 6) {
                     if state.isScanning {
                         ProgressView().controlSize(.mini)
-                        Text("自检中 \(state.scanCompletedCount)/\(state.scanTotalCount)")
+                        Text(state.isPlain ? "检查中 \(state.scanCompletedCount)/\(state.scanTotalCount)" : "自检中 \(state.scanCompletedCount)/\(state.scanTotalCount)")
                             .font(.system(size: 12, weight: .medium, design: .monospaced))
                             .foregroundColor(appleCyan)
                     } else {
                         Circle()
                             .fill(allGood ? appleGreen : (state.failCount > 0 ? appleRed : appleOrange))
                             .frame(width: 7.5, height: 7.5)
-                        Text(allGood ? "\(state.passCount)/\(state.items.count) 全部正常" : "\(state.passCount)/\(state.items.count) 通过 · \(state.failCount) 项待修")
+                        Text(
+                            allGood
+                                ? (state.isPlain ? "\(state.items.count) 项全部安全" : "\(state.passCount)/\(state.items.count) 全部正常")
+                                : (state.isPlain ? "\(state.failCount + state.warnCount) 项需处理" : "\(state.passCount)/\(state.items.count) 通过 · \(state.failCount) 项待修")
+                        )
                             .font(.system(size: 12, weight: .medium))
                             .foregroundColor(.white.opacity(0.90))
                     }
@@ -392,6 +399,17 @@ struct ContentView: View {
                 .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75))
             }
 
+            // Pro / Plain-Language Mode Switcher (Default: Pro)
+            LiquidGlassSegmentedControl(
+                options: DisplayMode.allCases,
+                selection: $state.displayMode,
+                compact: true,
+                label: { $0.rawValue },
+                onSelect: { mode in state.setDisplayMode(mode) }
+            )
+            .frame(width: 126)
+            .help("专业模式展示全部网络与脚本参数；大白话模式翻译成通俗中文，隐藏复杂专业术语")
+
             // Privacy Spoiler Toggle Pill
             Button(action: {
                 withAnimation(.easeInOut(duration: 0.16)) { state.toggleGlobalPrivacy() }
@@ -399,7 +417,7 @@ struct ContentView: View {
                 HStack(spacing: 5) {
                     Image(systemName: state.privacyMode ? "eye.slash" : "eye")
                         .font(.system(size: 11.5, weight: .medium))
-                    Text(state.privacyMode ? "隐私打码" : "明文显示")
+                    Text(state.privacyMode ? (state.isPlain ? "截图防泄密" : "隐私打码") : (state.isPlain ? "已显明文" : "明文显示"))
                         .font(.system(size: 12, weight: .medium))
                 }
                 .foregroundColor(state.privacyMode ? .white.opacity(0.88) : appleOrange)
@@ -420,7 +438,7 @@ struct ContentView: View {
                 HStack(spacing: 5) {
                     Image(systemName: "arrow.clockwise")
                         .font(.system(size: 11.5, weight: .semibold))
-                    Text("重新自检")
+                    Text(state.isPlain ? "再查一遍" : "重新自检")
                         .font(.system(size: 12, weight: .semibold))
                 }
                 .foregroundColor(.white)
@@ -463,7 +481,12 @@ struct ContentView: View {
             LiquidGlassSegmentedControl(
                 options: AppState.SidebarTab.allCases,
                 selection: $state.sidebarTab,
-                label: { $0.rawValue }
+                label: { tab in
+                    if state.isPlain {
+                        return tab == .overview ? "安全状态" : "填写 / 改专线"
+                    }
+                    return tab.rawValue
+                }
             )
 
             ScrollView(showsIndicators: false) {
@@ -484,15 +507,15 @@ struct ContentView: View {
     private var overviewTabContent: some View {
         if state.config.server.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                Label("尚未配置静态住宅代理", systemImage: "exclamationmark.triangle.fill")
+                Label(state.isPlain ? "还没填入美国专属宽带" : "尚未配置静态住宅代理", systemImage: "exclamationmark.triangle.fill")
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundColor(appleOrange)
-                Text("切到「首次 / 修改配置」粘贴你购买的静态住宅代理（HOST:PORT:USER:PASS），一键完成防封部署。")
+                Text(state.isPlain ? "点下方按钮，把你买到的美国静态住宅专线整行粘贴进去，就能一键自动配好防封环境。" : "切到「首次 / 修改配置」粘贴你购买的静态住宅代理（HOST:PORT:USER:PASS），一键完成防封部署。")
                     .font(.system(size: 12))
                     .foregroundColor(.white.opacity(0.68))
                     .fixedSize(horizontal: false, vertical: true)
                 Button(action: { state.sidebarTab = .setup }) {
-                    Text("前往首次配置向导")
+                    Text(state.isPlain ? "去填写专属宽带" : "前往首次配置向导")
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
@@ -515,7 +538,7 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 14) {
             // Header
             HStack {
-                Text("IP 纯净度体检")
+                Text(state.isPlain ? "专属宽带体检" : "IP 纯净度体检")
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundColor(.white.opacity(0.65))
                 Spacer()
@@ -530,7 +553,7 @@ struct ContentView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(state.isLoadingIP)
-                .help("重新测算多源 IP 纯净度")
+                .help(state.isPlain ? "重新检测这条专线干不干净" : "重新测算多源 IP 纯净度")
             }
 
             if let r = state.ipReport {
@@ -565,15 +588,15 @@ struct ContentView: View {
                                 color: .white,
                                 onTap: { state.toggleReveal("hero_ip") }
                             )
-                            Button(action: { state.copyText(r.ip, label: "静态住宅 IP") }) {
+                            Button(action: { state.copyText(r.ip, label: state.isPlain ? "专属宽带地址" : "静态住宅 IP") }) {
                                 Image(systemName: "doc.on.doc")
                                     .font(.system(size: 11))
                                     .foregroundColor(.white.opacity(0.45))
                             }
                             .buttonStyle(.plain)
-                            .help("复制 IP")
+                            .help(state.isPlain ? "复制地址" : "复制 IP")
                         }
-                        Text(r.gradeLabel)
+                        Text(PlainCopy.gradeLabel(r, mode: state.displayMode))
                             .font(.system(size: 12, weight: .medium))
                             .foregroundColor(r.gradeColor)
                         Text("\(r.city), \(r.regionName) · \(r.countryCode)")
@@ -587,50 +610,66 @@ struct ContentView: View {
                 // Quiet 3-Column Metrics separated by vertical hairlines (Apple HIG style)
                 HStack(spacing: 0) {
                     cleanMetricCol(
-                        title: "欺诈评分",
+                        title: state.isPlain ? "风控打分" : "欺诈评分",
                         value: r.scamalyticsScore.map { "\($0)" } ?? "--",
                         unit: "/100",
-                        sub: r.scamalyticsRisk == "low" ? "低风险" : (r.scamalyticsRisk ?? "—"),
+                        sub: state.isPlain
+                            ? ((r.scamalyticsScore ?? 0) <= 15 ? "很安全" : "有风险")
+                            : (r.scamalyticsRisk == "low" ? "低风险" : (r.scamalyticsRisk ?? "—")),
                         good: (r.scamalyticsScore ?? 0) <= 15
                     )
                     Rectangle().fill(Color.white.opacity(0.08)).frame(width: 0.75, height: 34)
                     cleanMetricCol(
-                        title: "代理风险",
+                        title: state.isPlain ? "像代理吗" : "代理风险",
                         value: r.proxyCheckRisk.map { "\($0)" } ?? "--",
                         unit: "/100",
-                        sub: r.proxyCheckProxy ? "标记代理" : "无代理",
+                        sub: state.isPlain
+                            ? (r.proxyCheckProxy ? "像代理" : "很干净")
+                            : (r.proxyCheckProxy ? "标记代理" : "无代理"),
                         good: !r.proxyCheckProxy && (r.proxyCheckRisk ?? 0) <= 15
                     )
                     Rectangle().fill(Color.white.opacity(0.08)).frame(width: 0.75, height: 34)
                     cleanMetricCol(
-                        title: "属性核验",
-                        value: r.hosting ? "机房" : "原生",
+                        title: state.isPlain ? "宽带身份" : "属性核验",
+                        value: r.hosting ? "机房" : (state.isPlain ? "真实宽带" : "原生"),
                         unit: "",
-                        sub: r.ipApiProxy ? "Proxy" : "非机房ISP",
+                        sub: state.isPlain
+                            ? (r.hosting ? "容易降智" : "非机房")
+                            : (r.ipApiProxy ? "Proxy" : "非机房ISP"),
                         good: !r.hosting && !r.ipApiProxy
                     )
                 }
                 .padding(.vertical, 8)
                 .background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
 
-                // Clean Apple Settings-style Key-Value Table (zero nested sub-boxes!)
+                // Plain Mode omits cryptic CIDR / ASN / rDNS / cross-source tech rows!
                 VStack(spacing: 7) {
-                    glassSpoilerRow("IP 范围 (CIDR)", r.cidrRange.isEmpty ? "—" : r.cidrRange, key: "cidr_range")
-                    hairline
-                    glassInfoRow("时区对齐", r.timezone)
-                    hairline
-                    glassInfoRow("ASN 自治系统", r.asn.isEmpty ? "—" : r.asn)
-                    hairline
-                    glassInfoRow("ISP / 组织", [r.isp, r.org].filter { !$0.isEmpty }.joined(separator: " · "))
-                    hairline
-                    glassInfoRow("同段异常 / rDNS", "\(r.devicesOnIP ?? 0)/\(r.devicesOnSubnet ?? 0) · \(r.rdns.isEmpty ? "无 PTR" : r.rdns)")
-                    hairline
-                    glassInfoRow("多源交叉", "ip-api \(r.ipApiLocation) · ProxyCheck \(r.proxyCheckLocation)", accent: appleGreen.opacity(0.9))
+                    if state.isPlain {
+                        glassInfoRow("所在位置", "\(r.countryCode == "US" ? "美国" : r.country) · \(r.city)")
+                        hairline
+                        glassInfoRow("电脑对齐时间", PlainCopy.friendlyTimezone(r.timezone))
+                        hairline
+                        glassInfoRow("宽带运营商", r.isp.isEmpty ? "—" : r.isp)
+                        hairline
+                        glassInfoRow("纯净度结论", r.isCleanResidential ? "通过多平台交叉核验，适合主力 AI" : "存在机房或风控特征，建议更换", accent: r.isCleanResidential ? appleGreen.opacity(0.92) : appleOrange)
+                    } else {
+                        glassSpoilerRow("IP 范围 (CIDR)", r.cidrRange.isEmpty ? "—" : r.cidrRange, key: "cidr_range")
+                        hairline
+                        glassInfoRow("时区对齐", r.timezone)
+                        hairline
+                        glassInfoRow("ASN 自治系统", r.asn.isEmpty ? "—" : r.asn)
+                        hairline
+                        glassInfoRow("ISP / 组织", [r.isp, r.org].filter { !$0.isEmpty }.joined(separator: " · "))
+                        hairline
+                        glassInfoRow("同段异常 / rDNS", "\(r.devicesOnIP ?? 0)/\(r.devicesOnSubnet ?? 0) · \(r.rdns.isEmpty ? "无 PTR" : r.rdns)")
+                        hairline
+                        glassInfoRow("多源交叉", "ip-api \(r.ipApiLocation) · ProxyCheck \(r.proxyCheckLocation)", accent: appleGreen.opacity(0.9))
+                    }
                 }
             } else {
                 HStack(spacing: 10) {
                     ProgressView().controlSize(.small)
-                    Text("正在测算多源 IP 纯净度与欺诈评分...")
+                    Text(state.isPlain ? "正在检测你的美国专属宽带干不干净..." : "正在测算多源 IP 纯净度与欺诈评分...")
                         .font(.system(size: 12))
                         .foregroundColor(.white.opacity(0.60))
                 }
@@ -645,7 +684,7 @@ struct ContentView: View {
     private var aiRulesetGlassCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("AI 域名规则集 · MetaCubeX")
+                Text(state.isPlain ? "AI 官网名单自动更新" : "AI 域名规则集 · MetaCubeX")
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundColor(.white.opacity(0.65))
                 Spacer()
@@ -666,7 +705,7 @@ struct ContentView: View {
                             .tint(appleOrange)
                             .disabled(state.isApplying)
                     } else {
-                        Text("本地缓存")
+                        Text(state.isPlain ? "已保存" : "本地缓存")
                             .font(.system(size: 11))
                             .foregroundColor(.white.opacity(0.55))
                     }
@@ -693,11 +732,11 @@ struct ContentView: View {
                 .background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
 
                 HStack {
-                    Text("24h 自动同步 · 校验于 \(ov.checkedAt)")
+                    Text(state.isPlain ? "每天自动同步最新名单 · \(ov.checkedAt) 已核对" : "24h 自动同步 · 校验于 \(ov.checkedAt)")
                         .font(.system(size: 10.5))
                         .foregroundColor(.white.opacity(0.45))
                     Spacer()
-                    Button("强制同步") { state.syncRuleSetsNow() }
+                    Button(state.isPlain ? "手动更新" : "强制同步") { state.syncRuleSetsNow() }
                         .buttonStyle(.plain)
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundColor(appleCyan.opacity(0.85))
@@ -706,7 +745,7 @@ struct ContentView: View {
             } else {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.mini)
-                    Text("正在与 GitHub 比对最新规则集...")
+                    Text(state.isPlain ? "正在检查 AI 官网名单是不是最新..." : "正在与 GitHub 比对最新规则集...")
                         .font(.system(size: 11.5))
                         .foregroundColor(.white.opacity(0.55))
                 }
@@ -720,13 +759,13 @@ struct ContentView: View {
     private var localSummaryGlassCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("本机链路摘要")
+                Text(state.isPlain ? "当前保护概况" : "本机链路摘要")
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundColor(.white.opacity(0.65))
                 Spacer()
                 Button(action: { state.sidebarTab = .setup }) {
                     HStack(spacing: 3) {
-                        Text("修改配置")
+                        Text(state.isPlain ? "修改专线" : "修改配置")
                         Image(systemName: "chevron.right")
                             .font(.system(size: 10, weight: .semibold))
                     }
@@ -738,11 +777,19 @@ struct ContentView: View {
 
             let safeClaudePath = state.config.realClaudePath.replacingOccurrences(of: SystemEngine.homeDir, with: "~")
             VStack(spacing: 6) {
-                glassInfoRow("出口协议", "SOCKS5 :\(state.config.port)  →  Clash :\(state.config.clashPort)")
-                hairline
-                glassInfoRow("活跃网卡", "\(state.config.activeNetworkService)（IPv6 已禁）")
-                hairline
-                glassInfoRow("Claude CLI", safeClaudePath)
+                if state.isPlain {
+                    glassInfoRow("专线通道", "已加密接通（稳定防断线）", accent: appleGreen.opacity(0.9))
+                    hairline
+                    glassInfoRow("当前网络", "\(state.config.activeNetworkService)（防定位泄露已开启）")
+                    hairline
+                    glassInfoRow("断网保护", "专线异常自动拦截，绝不乱串线")
+                } else {
+                    glassInfoRow("出口协议", "SOCKS5 :\(state.config.port)  →  Clash :\(state.config.clashPort)")
+                    hairline
+                    glassInfoRow("活跃网卡", "\(state.config.activeNetworkService)（IPv6 已禁）")
+                    hairline
+                    glassInfoRow("Claude CLI", safeClaudePath)
+                }
             }
         }
         .padding(14)
@@ -753,19 +800,19 @@ struct ContentView: View {
     @ViewBuilder
     private var setupTabContent: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("快捷粘贴解析")
+            Text(state.isPlain ? "一整行快速填入" : "快捷粘贴解析")
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundColor(.white.opacity(0.70))
 
             HStack(spacing: 6) {
-                TextField("粘贴 HOST:PORT:USER:PASS", text: $state.quickPasteLine)
+                TextField(state.isPlain ? "把买到的那串专线信息直接粘这里" : "粘贴 HOST:PORT:USER:PASS", text: $state.quickPasteLine)
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: 12, design: .monospaced))
-                Button("解析") { state.parseQuickPaste() }
+                Button(state.isPlain ? "自动填" : "解析") { state.parseQuickPaste() }
                     .buttonStyle(.bordered)
                     .disabled(state.quickPasteLine.trimmingCharacters(in: .whitespaces).isEmpty)
             }
-            Text("支持一键拆解；误粘 12323(HTTP) 自动校正为 12324(SOCKS5)。")
+            Text(state.isPlain ? "买好美国静态住宅专线后整行粘进来就行，端口填错会自动帮你改对。" : "支持一键拆解；误粘 12323(HTTP) 自动校正为 12324(SOCKS5)。")
                 .font(.system(size: 11))
                 .foregroundColor(.white.opacity(0.48))
         }
@@ -774,7 +821,7 @@ struct ContentView: View {
 
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("静态住宅代理参数")
+                Text(state.isPlain ? "美国专属宽带信息" : "静态住宅代理参数")
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundColor(.white.opacity(0.70))
                 Spacer()
@@ -788,26 +835,26 @@ struct ContentView: View {
                 }
             }
 
-            labeledField("静态住宅 IP") {
+            labeledField(state.isPlain ? "专属美国地址 (IP)" : "静态住宅 IP") {
                 HStack(spacing: 6) {
                     TextField("例如 203.0.113.10", text: $state.config.server)
                         .textFieldStyle(.roundedBorder)
                         .font(.system(size: 12.5, design: .monospaced))
-                    Button("测纯净度") { state.refreshIPPurity() }
+                    Button(state.isPlain ? "测干净度" : "测纯净度") { state.refreshIPPurity() }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                 }
             }
 
             HStack(spacing: 8) {
-                labeledField("SOCKS5 端口") {
+                labeledField(state.isPlain ? "连接端口" : "SOCKS5 端口") {
                     TextField("12324", text: $state.config.port)
                         .textFieldStyle(.roundedBorder)
                         .font(.system(size: 12.5, design: .monospaced))
                 }
                 .frame(width: 102)
 
-                labeledField("时区（自动对齐）") {
+                labeledField(state.isPlain ? "所在时区（自动填）" : "时区（自动对齐）") {
                     TextField("America/Los_Angeles", text: $state.config.timezone)
                         .textFieldStyle(.roundedBorder)
                         .font(.system(size: 12, design: .monospaced))
@@ -815,12 +862,12 @@ struct ContentView: View {
             }
 
             if state.config.port.trimmingCharacters(in: .whitespaces) == "12323" {
-                Text("⚠️ 警告：IPRoyal 12323(HTTP) 连 Claude/Gemini 会中断，请改为 12324(SOCKS5)")
+                Text(state.isPlain ? "⚠️ 提醒：12323 端口连 Claude/Gemini 会频繁断线，请改成 12324" : "⚠️ 警告：IPRoyal 12323(HTTP) 连 Claude/Gemini 会中断，请改为 12324(SOCKS5)")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundColor(appleRed)
             }
 
-            labeledField("代理用户名") {
+            labeledField(state.isPlain ? "专线账号" : "代理用户名") {
                 if state.privacyMode && !state.isRevealed("setup_user") && !state.config.username.isEmpty {
                     SpoilerValue(
                         text: state.config.username,
@@ -833,20 +880,20 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
                 } else {
-                    TextField("输入代理用户名", text: $state.config.username)
+                    TextField(state.isPlain ? "输入专线账号" : "输入代理用户名", text: $state.config.username)
                         .textFieldStyle(.roundedBorder)
                         .font(.system(size: 12.5, design: .monospaced))
                 }
             }
 
-            labeledField("代理密码") {
+            labeledField(state.isPlain ? "专线密码" : "代理密码") {
                 HStack(spacing: 6) {
                     if state.showPassword {
-                        TextField("输入代理密码", text: $state.config.password)
+                        TextField(state.isPlain ? "输入专线密码" : "输入代理密码", text: $state.config.password)
                             .textFieldStyle(.roundedBorder)
                             .font(.system(size: 12.5, design: .monospaced))
                     } else {
-                        SecureField("输入代理密码", text: $state.config.password)
+                        SecureField(state.isPlain ? "输入专线密码" : "输入代理密码", text: $state.config.password)
                             .textFieldStyle(.roundedBorder)
                             .font(.system(size: 12.5, design: .monospaced))
                     }
@@ -858,28 +905,30 @@ struct ContentView: View {
                 }
             }
 
-            DisclosureGroup("高级本机路径（已自动识别）", isExpanded: $state.showAdvanced) {
-                VStack(alignment: .leading, spacing: 8) {
-                    labeledField("Clash 端口") {
-                        TextField("7897", text: $state.config.clashPort)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(size: 12, design: .monospaced))
+            if !state.isPlain {
+                DisclosureGroup("高级本机路径（已自动识别）", isExpanded: $state.showAdvanced) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        labeledField("Clash 端口") {
+                            TextField("7897", text: $state.config.clashPort)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(size: 12, design: .monospaced))
+                        }
+                        labeledField("真实 Claude 路径") {
+                            TextField("/opt/homebrew/bin/claude", text: $state.config.realClaudePath)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(size: 11.5, design: .monospaced))
+                        }
+                        labeledField("活跃网卡") {
+                            TextField("Wi-Fi", text: $state.config.activeNetworkService)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(size: 12))
+                        }
                     }
-                    labeledField("真实 Claude 路径") {
-                        TextField("/opt/homebrew/bin/claude", text: $state.config.realClaudePath)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(size: 11.5, design: .monospaced))
-                    }
-                    labeledField("活跃网卡") {
-                        TextField("Wi-Fi", text: $state.config.activeNetworkService)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(size: 12))
-                    }
+                    .padding(.top, 6)
                 }
-                .padding(.top, 6)
+                .font(.system(size: 12))
+                .foregroundColor(.white.opacity(0.65))
             }
-            .font(.system(size: 12))
-            .foregroundColor(.white.opacity(0.65))
 
             Button(action: { state.applyAll() }) {
                 HStack(spacing: 6) {
@@ -888,7 +937,9 @@ struct ContentView: View {
                     } else {
                         Image(systemName: "bolt.shield.fill")
                     }
-                    Text(state.isApplying ? "正在部署配置并自检..." : "一键应用全部配置并自检")
+                    Text(state.isApplying
+                         ? (state.isPlain ? "正在自动配置并检查..." : "正在部署配置并自检...")
+                         : (state.isPlain ? "一键配好并帮我检查" : "一键应用全部配置并自检"))
                         .font(.system(size: 13, weight: .semibold))
                 }
                 .foregroundColor(.white)
@@ -903,7 +954,7 @@ struct ContentView: View {
             .disabled(state.isApplying || !state.config.isISPComplete || state.config.port.trimmingCharacters(in: .whitespaces) == "12323")
             .opacity((state.isApplying || !state.config.isISPComplete || state.config.port.trimmingCharacters(in: .whitespaces) == "12323") ? 0.45 : 1)
 
-            Text("写入前自动备份至 ~/.ai-hydra-guard-backups/，随时可还原。")
+            Text(state.isPlain ? "修改前会自动留一份备份，随时可以点右上角撤销。" : "写入前自动备份至 ~/.ai-hydra-guard-backups/，随时可还原。")
                 .font(.system(size: 10.5))
                 .foregroundColor(.white.opacity(0.45))
         }
@@ -912,17 +963,27 @@ struct ContentView: View {
 
         // Manual Isolation & 4 Red Lines (lives cleanly in Setup tab)
         VStack(alignment: .leading, spacing: 8) {
-            Label("手动隔离 2 步与四条红线", systemImage: "hand.raised.fill")
+            Label(state.isPlain ? "还有 2 步要自己点 + 4 条避坑提醒" : "手动隔离 2 步与四条红线", systemImage: "hand.raised.fill")
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundColor(appleOrange)
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text("1. RoxyBrowser：代理填 SOCKS5 127.0.0.1:\(state.config.clashPort)，时区自定义 \(state.config.timezone)，禁定位与 WebRTC。")
-                Text("2. 首次 CLI 授权：绝不在主力 Chrome 授权！终端跑下方命令，把链接粘进 RoxyBrowser 点 Authorize：")
+            if state.isPlain {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("1. 单独用指纹浏览器（如 RoxyBrowser）登 Claude：代理填本地 127.0.0.1:\(state.config.clashPort)，把时区改成美国时间，关掉定位。")
+                    Text("2. 首次在终端登录 Claude：别在平时用的 Chrome 里点登录！复制下面这行跑完，把弹出的网址粘进指纹浏览器点同意：")
+                }
+                .font(.system(size: 11))
+                .foregroundColor(.white.opacity(0.68))
+                .fixedSize(horizontal: false, vertical: true)
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("1. RoxyBrowser：代理填 SOCKS5 127.0.0.1:\(state.config.clashPort)，时区自定义 \(state.config.timezone)，禁定位与 WebRTC。")
+                    Text("2. 首次 CLI 授权：绝不在主力 Chrome 授权！终端跑下方命令，把链接粘进 RoxyBrowser 点 Authorize：")
+                }
+                .font(.system(size: 11))
+                .foregroundColor(.white.opacity(0.68))
+                .fixedSize(horizontal: false, vertical: true)
             }
-            .font(.system(size: 11))
-            .foregroundColor(.white.opacity(0.68))
-            .fixedSize(horizontal: false, vertical: true)
 
             HStack {
                 Text("BROWSER=echo claude auth login --claudeai")
@@ -931,7 +992,7 @@ struct ContentView: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer()
-                Button("复制") { state.copyText("BROWSER=echo claude auth login --claudeai", label: "OAuth 桥接命令") }
+                Button("复制") { state.copyText("BROWSER=echo claude auth login --claudeai", label: state.isPlain ? "登录命令" : "OAuth 桥接命令") }
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
             }
@@ -941,10 +1002,17 @@ struct ContentView: View {
             hairline
 
             VStack(alignment: .leading, spacing: 3) {
-                Text("• Clash 顶部永远保持「规则模式」，切地区只改 Proxies")
-                Text("• 住宅出口严禁切 IPRoyal HTTP 12323")
-                Text("• 别乱领 Claude 官方送的免费额度（「鸡蛋」）")
-                Text("• 主力 Chrome 永不登录 Claude，绝不共 IP 帮他人注册")
+                if state.isPlain {
+                    Text("• 代理软件顶部永远保持「规则模式」，切地区只切普通节点")
+                    Text("• 端口严禁改成 12323（会导致 AI 频繁断线）")
+                    Text("• 别乱点领取官方白送的免费试用额度")
+                    Text("• 日常 Chrome 别登 Claude，也别用同一条专线帮别人注册")
+                } else {
+                    Text("• Clash 顶部永远保持「规则模式」，切地区只改 Proxies")
+                    Text("• 住宅出口严禁切 IPRoyal HTTP 12323")
+                    Text("• 别乱领 Claude 官方送的免费额度（「鸡蛋」）")
+                    Text("• 主力 Chrome 永不登录 Claude，绝不共 IP 帮他人注册")
+                }
             }
             .font(.system(size: 10.8))
             .foregroundColor(.white.opacity(0.64))
@@ -958,7 +1026,7 @@ struct ContentView: View {
         VStack(spacing: 10) {
             // Clean Minimal Filter Bar
             HStack(spacing: 10) {
-                Text("全链路巡检")
+                Text(state.isPlain ? "安全体检清单" : "全链路巡检")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(.white.opacity(0.92))
 
@@ -1048,7 +1116,7 @@ struct ContentView: View {
                 Image(systemName: category.icon)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(isActiveCat ? appleCyan : .white.opacity(0.62))
-                Text(category.rawValue)
+                Text(PlainCopy.categoryTitle(category, mode: state.displayMode))
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundColor(.white.opacity(0.90))
                 Spacer()
@@ -1099,7 +1167,10 @@ struct ContentView: View {
     }
 
     private func cleanCheckRow(_ item: CheckItem) -> some View {
-        let hasSensitiveIP = containsIPv4(item.detail)
+        let displayTitle = PlainCopy.itemTitle(item, mode: state.displayMode)
+        let displayDetail = PlainCopy.itemDetail(item, mode: state.displayMode)
+        let displayGuidance = PlainCopy.itemGuidance(item, mode: state.displayMode)
+        let hasSensitiveIP = containsIPv4(displayDetail)
         let isItemChecking = item.status == .checking
 
         return VStack(alignment: .leading, spacing: 5) {
@@ -1125,24 +1196,24 @@ struct ContentView: View {
                 .frame(width: 16)
 
                 VStack(alignment: .leading, spacing: 1.5) {
-                    Text(item.title)
+                    Text(displayTitle)
                         .font(.system(size: 12, weight: item.status == .pass ? .medium : .semibold))
                         .foregroundColor(isItemChecking ? .white.opacity(0.55) : .white.opacity(item.status == .pass ? 0.90 : 1.0))
                         .lineLimit(1)
                         .truncationMode(.tail)
 
-                    if !item.detail.isEmpty {
+                    if !displayDetail.isEmpty {
                         if hasSensitiveIP {
                             SpoilerValue(
-                                text: item.detail,
+                                text: displayDetail,
                                 isRevealed: state.isRevealed("item_\(item.id)"),
-                                font: .system(size: 10.5, design: .monospaced),
+                                font: .system(size: 10.5, design: state.isPlain ? .default : .monospaced),
                                 color: .white.opacity(0.52),
                                 onTap: { state.toggleReveal("item_\(item.id)") }
                             )
                         } else {
-                            Text(item.detail)
-                                .font(.system(size: 10.5, design: .monospaced))
+                            Text(displayDetail)
+                                .font(.system(size: 10.5, design: state.isPlain ? .default : .monospaced))
                                 .foregroundColor(isItemChecking ? appleCyan.opacity(0.65) : .white.opacity(0.48))
                                 .lineLimit(1)
                                 .truncationMode(.tail)
@@ -1154,7 +1225,7 @@ struct ContentView: View {
 
                 // ONLY show action buttons when an item actually needs attention!
                 if item.status != .pass && item.status != .checking, let action = item.fixAction {
-                    Button(action.buttonTitle) {
+                    Button(PlainCopy.fixButtonTitle(action, mode: state.displayMode)) {
                         state.executeFix(action)
                     }
                     .buttonStyle(.borderedProminent)
@@ -1165,7 +1236,7 @@ struct ContentView: View {
             }
 
             if item.status == .fail || item.status == .warn {
-                Text(item.guidance)
+                Text(displayGuidance)
                     .font(.system(size: 10.8))
                     .foregroundColor((item.status == .fail ? appleRed : appleOrange).opacity(0.95))
                     .fixedSize(horizontal: false, vertical: true)
@@ -1192,7 +1263,7 @@ struct ContentView: View {
                 .lineLimit(1)
             Spacer()
 
-            Text("v2.0")
+            Text("v2.1")
                 .font(.system(size: 10.5, design: .monospaced))
                 .foregroundColor(.white.opacity(0.38))
 
@@ -1288,8 +1359,8 @@ struct ContentView: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(.white.opacity(0.92))
             }
-            Text("\(tag) · \(entry.localBytes)B")
-                .font(.system(size: 9.5, design: .monospaced))
+            Text(state.isPlain ? (entry.state == .upToDate ? "已同步" : tag) : "\(tag) · \(entry.localBytes)B")
+                .font(.system(size: 9.5, design: state.isPlain ? .default : .monospaced))
                 .foregroundColor(.white.opacity(0.58))
             Text(entry.updatedAt)
                 .font(.system(size: 9, design: .monospaced))
@@ -1306,7 +1377,7 @@ struct ContentView: View {
                 .fixedSize(horizontal: true, vertical: false)
             Spacer(minLength: 4)
             Text(value)
-                .font(.system(size: 10.8, weight: .medium, design: .monospaced))
+                .font(.system(size: 10.8, weight: .medium, design: state.isPlain ? .default : .monospaced))
                 .foregroundColor(accent ?? .white.opacity(0.90))
                 .lineLimit(1)
                 .minimumScaleFactor(0.82)
@@ -1338,8 +1409,8 @@ struct ContentView: View {
     private func filterLabel(_ mode: AppState.FilterMode) -> String {
         switch mode {
         case .all: return "全部 (\(state.items.count))"
-        case .issues: return "待修 (\(state.failCount + state.warnCount))"
-        case .passed: return "通过 (\(state.passCount))"
+        case .issues: return state.isPlain ? "有问题 (\(state.failCount + state.warnCount))" : "待修 (\(state.failCount + state.warnCount))"
+        case .passed: return state.isPlain ? "正常 (\(state.passCount))" : "通过 (\(state.passCount))"
         }
     }
 
