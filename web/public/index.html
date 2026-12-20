@@ -215,11 +215,16 @@
       margin-bottom: 42px;
     }
 
-    /* Product Preview Showcase */
+    /* Product Preview Showcase (exact 1250px CSS = 2500px 1:1 native Retina pixels on desktop!) */
+    .showcase-outer {
+      max-width: 1318px;
+      margin: 0 auto 24px;
+      padding: 0 24px;
+    }
     .showcase-wrap {
       position: relative;
-      max-width: 1020px;
-      margin: 0 auto 24px;
+      max-width: 1270px;
+      margin: 0 auto;
     }
     .showcase-glow {
       position: absolute;
@@ -237,12 +242,39 @@
       background: linear-gradient(155deg, rgba(255,255,255,0.15), rgba(255,255,255,0.03) 50%, rgba(255,255,255,0.08));
       border: 1px solid rgba(255,255,255,0.20);
       box-shadow: 0 34px 80px rgba(0, 0, 0, 0.55);
+      cursor: zoom-in;
     }
     .showcase-frame img {
       display: block;
       width: 100%;
       height: auto;
       border-radius: 17px;
+      image-rendering: -webkit-optimize-contrast;
+    }
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 120;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(3, 6, 14, 0.88);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+      cursor: zoom-out;
+    }
+    .lightbox.open { opacity: 1; pointer-events: auto; }
+    .lightbox img {
+      max-width: min(96vw, 1250px);
+      max-height: 94vh;
+      width: auto;
+      height: auto;
+      border-radius: 14px;
+      box-shadow: 0 30px 90px rgba(0,0,0,0.75);
     }
 
     /* Trust Strip */
@@ -755,11 +787,13 @@
         <div class="hero-meta" id="heroMeta">
           支持 macOS 13.0+ · Apple Silicon (M1–M4) &amp; Intel Universal 双架构 · 零遥测 · 永久免费
         </div>
+      </div>
 
+      <div class="showcase-outer">
         <div class="showcase-wrap">
           <div class="showcase-glow"></div>
-          <div class="showcase-frame">
-            <img src="/preview-v2.5.webp" alt="AI Hydra Guard v2.5 大白话模式实机界面（Apple Liquid Glass）" width="2500" height="1610" />
+          <div class="showcase-frame" id="showcaseFrame" title="点击查看大图">
+            <img src="/preview-v2.5.webp?v=2" alt="AI Hydra Guard v2.5 大白话模式实机界面（Apple Liquid Glass）" width="2500" height="1610" />
           </div>
         </div>
       </div>
@@ -954,6 +988,11 @@
     </div>
   </footer>
 
+  <!-- Full-Resolution Lightbox -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-label="高清预览图">
+    <img src="/preview-v2.5.webp?v=2" alt="AI Hydra Guard v2.5 原生 2x Retina 预览图" />
+  </div>
+
   <!-- Post-Download First-Launch Guide Modal (Unsigned Open-Source macOS App) -->
   <div class="modal-backdrop" id="downloadModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-card">
@@ -1022,7 +1061,15 @@
     document.getElementById('modalCloseBtn')?.addEventListener('click', closeModal);
     document.getElementById('modalOkBtn')?.addEventListener('click', closeModal);
     modal?.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+    const lightbox = document.getElementById('lightbox');
+    document.getElementById('showcaseFrame')?.addEventListener('click', () => lightbox?.classList.add('open'));
+    lightbox?.addEventListener('click', () => lightbox.classList.remove('open'));
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeModal();
+        lightbox?.classList.remove('open');
+      }
+    });
 
     ['navDownload', 'heroDownload', 'bottomDownload'].forEach(id => {
       const a = document.getElementById(id);
