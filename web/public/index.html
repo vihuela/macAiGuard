@@ -522,6 +522,160 @@
       border: 1px solid rgba(255, 255, 255, 0.07);
     }
 
+    /* Post-Download Liquid Glass Guide Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(3, 6, 14, 0.72);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease;
+    }
+    .modal-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .modal-card {
+      width: 100%;
+      max-width: 560px;
+      padding: 26px 26px 22px;
+      border-radius: 24px;
+      background: linear-gradient(155deg, rgba(30, 38, 56, 0.92) 0%, rgba(16, 21, 34, 0.96) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      box-shadow: 0 32px 80px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+      transform: translateY(10px) scale(0.98);
+      transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .modal-backdrop.open .modal-card {
+      transform: translateY(0) scale(1);
+    }
+    .modal-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .modal-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #63e685;
+      background: rgba(48, 209, 88, 0.12);
+      border: 1px solid rgba(48, 209, 88, 0.34);
+      margin-bottom: 10px;
+    }
+    .modal-card h3 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: #fff;
+    }
+    .modal-close {
+      cursor: pointer;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      border: 1px solid rgba(255,255,255,0.16);
+      background: rgba(255,255,255,0.06);
+      color: var(--text-2);
+      font-size: 16px;
+      line-height: 1;
+      display: grid;
+      place-items: center;
+    }
+    .modal-close:hover { background: rgba(255,255,255,0.14); color: #fff; }
+    .modal-explain {
+      margin: 0 0 16px;
+      font-size: 13px;
+      color: var(--text-2);
+      line-height: 1.6;
+    }
+    .modal-steps {
+      display: grid;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .m-step {
+      padding: 13px 14px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+    }
+    .m-step-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: #fff;
+      margin-bottom: 6px;
+    }
+    .m-step-num {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      display: inline-grid;
+      place-items: center;
+      font-size: 11px;
+      font-weight: 700;
+      background: linear-gradient(145deg, var(--cyan), var(--blue));
+      color: #fff;
+      flex-shrink: 0;
+    }
+    .m-step p {
+      margin: 0;
+      font-size: 12.6px;
+      color: var(--text-2);
+    }
+    .m-step .code-box {
+      margin-top: 9px;
+      background: rgba(0, 0, 0, 0.45);
+    }
+    .m-alt {
+      padding: 10px 13px;
+      border-radius: 12px;
+      background: rgba(255, 159, 10, 0.08);
+      border: 1px solid rgba(255, 159, 10, 0.24);
+      font-size: 12.2px;
+      color: rgba(255, 224, 175, 0.90);
+      margin-bottom: 16px;
+    }
+    .modal-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .modal-retry {
+      font-size: 12.2px;
+      color: var(--cyan);
+    }
+    .modal-retry:hover { text-decoration: underline; }
+    .modal-ok {
+      cursor: pointer;
+      padding: 8px 20px;
+      border-radius: 999px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: #fff;
+      background: linear-gradient(180deg, #2193ff 0%, #0A84FF 100%);
+      border: 1px solid rgba(255,255,255,0.28);
+    }
+
     /* Responsive */
     @media (max-width: 900px) {
       .trust-grid { grid-template-columns: repeat(2, 1fr); }
@@ -790,6 +944,47 @@
     </div>
   </footer>
 
+  <!-- Post-Download First-Launch Guide Modal (Unsigned Open-Source macOS App) -->
+  <div class="modal-backdrop" id="downloadModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <div class="modal-status">✓ 已开始下载 <span id="modalVer">v2.4.0</span>（macOS 通用版）</div>
+          <h3 id="modalTitle">首次打开只需 2 步放行</h3>
+        </div>
+        <button class="modal-close" id="modalCloseBtn" aria-label="关闭">×</button>
+      </div>
+
+      <p class="modal-explain">
+        因为本项目<strong>完全免费开源、未购买 Apple 每年 $99 的公证签名</strong>，首次双击时 macOS 会弹出「无法验证开发者」或「已损坏」提示——这是系统对未公证开源软件的正常拦截，按下面 2 步放行一次即可永久双击打开：
+      </p>
+
+      <div class="modal-steps">
+        <div class="m-step">
+          <div class="m-step-title"><span class="m-step-num">1</span>解压并拖进「应用程序」</div>
+          <p>双击解压刚下载的 <code>.zip</code>，将里面的 <strong>AIHydraGuard.app</strong> 拖入 <strong>应用程序（/Applications）</strong> 文件夹。</p>
+        </div>
+        <div class="m-step">
+          <div class="m-step-title"><span class="m-step-num">2</span>打开「终端」粘贴这行命令回车（只需一次）</div>
+          <p>按 <code>⌘ + 空格</code> 搜索打开 Mac 自带的<strong>「终端」</strong>，复制粘贴下方命令按回车，App 会立刻打开：</p>
+          <div class="code-box">
+            <code id="cmd-modal-xattr">xattr -cr /Applications/AIHydraGuard.app && open /Applications/AIHydraGuard.app</code>
+            <button class="copy-btn" data-copy="cmd-modal-xattr">一键复制</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="m-alt">
+        💡 <strong>不想用终端？纯鼠标也能放行：</strong>若双击弹出拦截提示，先点「完成/取消」，再打开 Mac <strong>系统设置 → 隐私与安全性</strong>，滑到底部点<strong>「仍要打开」</strong>即可。
+      </div>
+
+      <div class="modal-foot">
+        <a class="modal-retry" id="modalManualLink" href="https://github.com/vihuela/macAiGuard/releases/download/v2.4.0/AIHydraGuard-v2.4.0-macOS-universal.zip">没自动开始下载？点此手动下载 ↗</a>
+        <button class="modal-ok" id="modalOkBtn">我知道了</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     // 1. Copy buttons for terminal commands
     document.querySelectorAll('.copy-btn').forEach(btn => {
@@ -805,7 +1000,30 @@
       });
     });
 
-    // 2. Auto-sync latest GitHub Release download URL so the page never goes stale
+    // 2. Post-download first-launch guide modal (triggers download cleanly + shows Gatekeeper guide)
+    const modal = document.getElementById('downloadModal');
+    const closeModal = () => modal && modal.classList.remove('open');
+    const openModal = (href) => {
+      if (!modal) return;
+      const manual = document.getElementById('modalManualLink');
+      if (manual && href) manual.href = href;
+      modal.classList.add('open');
+    };
+    document.getElementById('modalCloseBtn')?.addEventListener('click', closeModal);
+    document.getElementById('modalOkBtn')?.addEventListener('click', closeModal);
+    modal?.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+
+    ['navDownload', 'heroDownload', 'bottomDownload'].forEach(id => {
+      const a = document.getElementById(id);
+      if (!a) return;
+      a.addEventListener('click', () => {
+        // Allow native anchor download to proceed untouched, while showing the first-launch guide modal
+        openModal(a.href);
+      });
+    });
+
+    // 3. Auto-sync latest GitHub Release download URL so the page never goes stale
     (async () => {
       try {
         const res = await fetch('https://api.github.com/repos/vihuela/macAiGuard/releases/latest', {
@@ -816,7 +1034,7 @@
         const tag = rel.tag_name;
         const zip = (rel.assets || []).find(a => a.name.endsWith('-macOS-universal.zip'));
         if (tag && zip && zip.browser_download_url) {
-          ['navDownload', 'heroDownload', 'bottomDownload'].forEach(id => {
+          ['navDownload', 'heroDownload', 'bottomDownload', 'modalManualLink'].forEach(id => {
             const a = document.getElementById(id);
             if (a) a.href = zip.browser_download_url;
           });
@@ -824,6 +1042,8 @@
           if (ht) ht.textContent = `免费下载 macOS 通用版 (${tag})`;
           const bv = document.getElementById('bottomVersion');
           if (bv) bv.textContent = tag;
+          const mv = document.getElementById('modalVer');
+          if (mv) mv.textContent = tag;
         }
       } catch {}
     })();
