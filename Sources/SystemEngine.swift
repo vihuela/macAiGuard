@@ -337,38 +337,40 @@ enum SystemEngine {
         ))
     }
 
-    // MARK: - Full 22-Item Streaming Live Inspection
+    // MARK: - Full 22-Item Streaming Live Inspection (4 Clear Groups)
     static func makePlaceholderItems(config: ISPConfig) -> [CheckItem] {
         let cPort = config.clashPort.isEmpty ? "7897" : config.clashPort
         let svc = config.activeNetworkService
         return [
-            CheckItem(id: "clash_installed", category: .clashCore, title: "Clash Verge Rev 已安装并运行", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
-            CheckItem(id: "clash_mode_lan", category: .clashCore, title: "规则模式（mode: rule）且关闭局域网代理", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
-            CheckItem(id: "clash_ipv6_dns", category: .clashCore, title: "Clash IPv6 关闭 & DNS fake-ip 开启", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
-            CheckItem(id: "clash_tun", category: .clashCore, title: "TUN 模式开启（推荐 mixed 混合内核栈）", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
-            CheckItem(id: "clash_perf", category: .clashCore, title: "Clash 性能调优（tcp-concurrent + keep-alive）", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
+            // 一、Clash 满血加强 (5)
+            CheckItem(id: "clash_installed", category: .clashBoost, title: "Clash Verge Rev 已安装并运行", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
+            CheckItem(id: "clash_mode_lan", category: .clashBoost, title: "规则模式（mode: rule）且关闭局域网代理", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
+            CheckItem(id: "clash_ipv6_dns", category: .clashBoost, title: "Clash IPv6 关闭 & DNS fake-ip 开启", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
+            CheckItem(id: "clash_tun", category: .clashBoost, title: "TUN 模式开启（推荐 mixed 混合内核栈）", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
+            CheckItem(id: "clash_perf", category: .clashBoost, title: "Clash 性能调优（tcp-concurrent + keep-alive）", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
 
-            CheckItem(id: "script_exists", category: .aiRouting, title: "全局扩展脚本 Script.js 已配置", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
-            CheckItem(id: "ai_fail_closed", category: .aiRouting, title: "AI 策略组严格 Fail-Closed（仅留 [住宅 IP, REJECT]）", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
-            CheckItem(id: "iproyal_socks5", category: .aiRouting, title: "住宅出口锁定 SOCKS5（严禁切 IPRoyal HTTP:12323）", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
-            CheckItem(id: "ai_quic", category: .aiRouting, title: "AI QUIC（UDP 443）拦截回落 TCP HTTP/2 规则", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
-            CheckItem(id: "metacubex_mrs", category: .aiRouting, title: "MetaCubeX 每日自动更新规则集（.mrs 本地缓存）", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
-            CheckItem(id: "extra_ai_rules", category: .aiRouting, title: "Anthropic 官方 IP 段 + CLI 进程兜底 + Persona KYC 规则", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
+            // 二、GPT / Gemini / Claude 公共 AI 配置 (7)
+            CheckItem(id: "script_exists", category: .commonAI, title: "全局扩展脚本 Script.js 已配置", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
+            CheckItem(id: "ai_fail_closed", category: .commonAI, title: "AI 策略组严格 Fail-Closed（仅留 [住宅 IP, REJECT]）", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
+            CheckItem(id: "iproyal_socks5", category: .commonAI, title: "住宅出口锁定 SOCKS5（严禁切 IPRoyal HTTP:12323）", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
+            CheckItem(id: "ai_quic", category: .commonAI, title: "AI QUIC（UDP 443）拦截回落 TCP HTTP/2 规则", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
+            CheckItem(id: "metacubex_mrs", category: .commonAI, title: "MetaCubeX 每日自动更新规则集（.mrs 本地缓存）", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
+            CheckItem(id: "live_gpt", category: .commonAI, title: "实时实测：ChatGPT / OpenAI 命中独享美国静态住宅", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
+            CheckItem(id: "live_daily", category: .commonAI, title: "实时实测：日常流量走原有机场（不消耗住宅流量）", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
 
-            CheckItem(id: "mac_ipv6", category: .systemNet, title: "Mac 当前网卡（\(svc)）已关闭 IPv6", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
-            CheckItem(id: "local_port_proxy", category: .systemNet, title: "本地代理端口 127.0.0.1:\(cPort) 与系统代理在线", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
+            // 三、Claude 专属防封保护 (6)
+            CheckItem(id: "extra_ai_rules", category: .claudeOnly, title: "Anthropic 官方 IP 段 + CLI 进程兜底 + Persona KYC 规则", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
+            CheckItem(id: "live_claude", category: .claudeOnly, title: "实时实测：Claude 命中独享美国静态住宅", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
+            CheckItem(id: "claude_wrapper_path", category: .claudeOnly, title: "外层硬熔断脚本排在 PATH 第一顺位", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
+            CheckItem(id: "claude_wrapper_lock", category: .claudeOnly, title: "外层包装脚本已加 macOS 防覆盖锁（uchg）", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
+            CheckItem(id: "claude_settings_env", category: .claudeOnly, title: "内层 ~/.claude/settings.json 环境变量完好且无中转残留", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
+            CheckItem(id: "claude_auth", category: .claudeOnly, title: "Claude CLI 官方登录态（firstParty）", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
 
-            CheckItem(id: "live_claude", category: .liveTrace, title: "实时实测：Claude 命中独享美国静态住宅", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
-            CheckItem(id: "live_gpt", category: .liveTrace, title: "实时实测：ChatGPT / OpenAI 命中独享美国静态住宅", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
-            CheckItem(id: "live_daily", category: .liveTrace, title: "实时实测：日常流量走原有机场（不消耗住宅流量）", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
-
-            CheckItem(id: "claude_wrapper_path", category: .claudeGuard, title: "外层硬熔断脚本排在 PATH 第一顺位", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
-            CheckItem(id: "claude_wrapper_lock", category: .claudeGuard, title: "外层包装脚本已加 macOS 防覆盖锁（uchg）", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
-            CheckItem(id: "claude_settings_env", category: .claudeGuard, title: "内层 ~/.claude/settings.json 环境变量完好且无中转残留", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
-            CheckItem(id: "claude_auth", category: .claudeGuard, title: "Claude CLI 官方登录态（firstParty）", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
-
-            CheckItem(id: "hygiene_keychain", category: .hygiene, title: "macOS 本地钥匙串无旧 Claude 桌面端残留（Claude Safe Storage）", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
-            CheckItem(id: "hygiene_cache", category: .hygiene, title: "本机无旧 Claude Desktop 缓存残留", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil)
+            // 四、其它（系统防漏与旧残留） (4)
+            CheckItem(id: "mac_ipv6", category: .others, title: "Mac 当前网卡（\(svc)）已关闭 IPv6", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
+            CheckItem(id: "local_port_proxy", category: .others, title: "本地代理端口 127.0.0.1:\(cPort) 与系统代理在线", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
+            CheckItem(id: "hygiene_keychain", category: .others, title: "macOS 本地钥匙串无旧 Claude 桌面端残留（Claude Safe Storage）", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
+            CheckItem(id: "hygiene_cache", category: .others, title: "本机无旧 Claude Desktop 缓存残留", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil)
         ]
     }
 
@@ -385,11 +387,11 @@ enum SystemEngine {
         let expectedIP = firstCapture(#""server"\s*:\s*"(\d+\.\d+\.\d+\.\d+)""#, in: scriptTxt) ?? config.server
         let cPort = config.clashPort.isEmpty ? "7897" : config.clashPort
 
-        // --- Category 1: Clash Core & Performance ---
+        // --- Group 1: Clash 满血加强 (5) ---
         let clashRunning = !run("/usr/bin/pgrep", ["-x", "clash-verge"]).stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         emit(CheckItem(
             id: "clash_installed",
-            category: .clashCore,
+            category: .clashBoost,
             title: "Clash Verge Rev 已安装并运行",
             status: (clashInstalled && clashRunning) ? .pass : .fail,
             detail: clashRunning ? "运行中 · 端口 \(cPort)" : (clashInstalled ? "已安装但未启动" : "未在 /Applications 检测到 Clash Verge.app"),
@@ -401,7 +403,7 @@ enum SystemEngine {
         let allowLanOff = regexMatch(#"(?m)^allow-lan:\s*false\b"#, in: yamlTxt)
         emit(CheckItem(
             id: "clash_mode_lan",
-            category: .clashCore,
+            category: .clashBoost,
             title: "规则模式（mode: rule）且关闭局域网代理",
             status: (modeRule && allowLanOff) ? .pass : .fail,
             detail: "mode=\(modeRule ? "rule" : "非rule") · allow-lan=\(allowLanOff ? "false" : "true/缺失")",
@@ -414,7 +416,7 @@ enum SystemEngine {
         let dnsOk = dnsBlk.contains("enhanced-mode: fake-ip") && dnsBlk.contains("ipv6: false")
         emit(CheckItem(
             id: "clash_ipv6_dns",
-            category: .clashCore,
+            category: .clashBoost,
             title: "Clash IPv6 关闭 & DNS fake-ip 开启",
             status: (ipv6Off && dnsOk) ? .pass : .fail,
             detail: "ipv6=\(ipv6Off ? "false" : "true") · fake-ip=\(dnsBlk.contains("enhanced-mode: fake-ip")) · dns.ipv6=\(dnsBlk.contains("ipv6: false") ? "false" : "未关")",
@@ -427,7 +429,7 @@ enum SystemEngine {
         let tunMixed = tunBlk.contains("stack: mixed")
         emit(CheckItem(
             id: "clash_tun",
-            category: .clashCore,
+            category: .clashBoost,
             title: "TUN 模式开启（推荐 mixed 混合内核栈）",
             status: (tunEnabled && tunMixed) ? .pass : (tunEnabled ? .warn : .fail),
             detail: "TUN=\(tunEnabled ? "开启" : "未开") · stack=\(tunMixed ? "mixed" : (tunBlk.contains("gvisor") ? "gvisor(旧)" : "未知"))",
@@ -439,7 +441,7 @@ enum SystemEngine {
         let keepAlive = regexMatch(#"(?m)^keep-alive-interval:\s*15\b"#, in: yamlTxt)
         emit(CheckItem(
             id: "clash_perf",
-            category: .clashCore,
+            category: .clashBoost,
             title: "Clash 性能调优（tcp-concurrent + keep-alive）",
             status: (tcpConc && keepAlive) ? .pass : .warn,
             detail: "tcp-concurrent=\(tcpConc) · keep-alive=\(keepAlive ? "15s/60s" : "默认")",
@@ -447,11 +449,11 @@ enum SystemEngine {
             fixAction: .applyClashConfig
         ))
 
-        // --- Category 2: AI Routing & Rules ---
+        // --- Group 2: GPT / Gemini / Claude 公共 AI 配置 (7) ---
         let hasScript = !scriptTxt.isEmpty && !expectedIP.isEmpty
         emit(CheckItem(
             id: "script_exists",
-            category: .aiRouting,
+            category: .commonAI,
             title: "全局扩展脚本 Script.js 已配置",
             status: hasScript ? .pass : .fail,
             detail: hasScript ? "静态住宅 IP: \(expectedIP)" : "尚未写入全局扩展脚本或未填写住宅 IP",
@@ -464,7 +466,7 @@ enum SystemEngine {
         let aiStrict = aiProxies.count == 2 && aiProxies.contains("REJECT") && aiProxies.contains(where: { $0.contains("IPRoyal") || $0.contains("静态住宅") })
         emit(CheckItem(
             id: "ai_fail_closed",
-            category: .aiRouting,
+            category: .commonAI,
             title: "AI 策略组严格 Fail-Closed（仅留 [住宅 IP, REJECT]）",
             status: aiStrict ? .pass : .fail,
             detail: aiProxies.isEmpty ? "未检测到 🤖 AI 策略组（请写入并重载 Clash）" : "当前节点: \(aiProxies.joined(separator: ", "))",
@@ -479,7 +481,7 @@ enum SystemEngine {
         let socksLocked = iprBlk.contains("type: socks5") && !iprBlk.contains("port: 12323")
         emit(CheckItem(
             id: "iproyal_socks5",
-            category: .aiRouting,
+            category: .commonAI,
             title: "住宅出口锁定 SOCKS5（严禁切 IPRoyal HTTP:12323）",
             status: socksLocked ? .pass : .fail,
             detail: socksLocked ? "SOCKS5 链式前置已挂载（避开 12323 中断坑）" : "未检测到 SOCKS5 链式前置或误配了 12323 HTTP 端口",
@@ -492,7 +494,7 @@ enum SystemEngine {
         }
         emit(CheckItem(
             id: "ai_quic",
-            category: .aiRouting,
+            category: .commonAI,
             title: "AI QUIC（UDP 443）拦截回落 TCP HTTP/2 规则",
             status: quicOk ? .pass : .warn,
             detail: quicOk ? "OpenAI / Anthropic / Gemini 三组均已启用" : "尚未配置 AI QUIC 拦截规则",
@@ -503,7 +505,7 @@ enum SystemEngine {
         let mrsInfo = checkMetaCubeXLocal(yamlTxt: yamlTxt)
         emit(CheckItem(
             id: "metacubex_mrs",
-            category: .aiRouting,
+            category: .commonAI,
             title: "MetaCubeX 每日自动更新规则集（.mrs 本地缓存）",
             status: mrsInfo.ok ? .pass : .fail,
             detail: mrsInfo.detail,
@@ -511,63 +513,16 @@ enum SystemEngine {
             fixAction: .syncMetaCubeX
         ))
 
-        let extraRulesOk = ["160.79.104.0/23", "PROCESS-NAME,claude", "PROCESS-NAME,Gemini", "withpersona.com"].allSatisfy { yamlTxt.contains($0) }
-        emit(CheckItem(
-            id: "extra_ai_rules",
-            category: .aiRouting,
-            title: "Anthropic 官方 IP 段 + CLI 进程兜底 + Persona KYC 规则",
-            status: extraRulesOk ? .pass : .fail,
-            detail: extraRulesOk ? "官方 CIDR + claude/Gemini/Codex 进程 + withpersona.com 齐全" : "缺少部分兜底规则",
-            guidance: "一键写入完整版 Script.js 并重载 Clash 即可补全。",
-            fixAction: .applyClashConfig
-        ))
-
-        // --- Category 3: System Network & IPv6 ---
-        let svc = config.activeNetworkService
-        let wifiInfo = run("/usr/sbin/networksetup", ["-getinfo", svc]).stdout
-        let wifiV6Off = wifiInfo.contains("IPv6: Off")
-        emit(CheckItem(
-            id: "mac_ipv6",
-            category: .systemNet,
-            title: "Mac 当前网卡（\(svc)）已关闭 IPv6",
-            status: wifiV6Off ? .pass : .fail,
-            detail: wifiV6Off ? "\(svc): IPv6: Off" : "\(svc) 当前未关闭 IPv6（切手机 5G 热点易泄露国内 IPv6）",
-            guidance: "点击右侧「一键关 IPv6」（可能弹出系统管理员密码确认）彻底封死 IPv6 旁路。",
-            fixAction: .disableWifiIPv6
-        ))
-
         let portAlive = isPortOpen("127.0.0.1", port: cPort)
-        let scProxy = run("/usr/sbin/scutil", ["--proxy"]).stdout
-        let sysProxyOk = scProxy.contains("HTTPEnable : 1") && scProxy.contains("HTTPPort : \(cPort)")
-        emit(CheckItem(
-            id: "local_port_proxy",
-            category: .systemNet,
-            title: "本地代理端口 127.0.0.1:\(cPort) 与系统代理在线",
-            status: (portAlive && sysProxyOk) ? .pass : .fail,
-            detail: "端口 \(cPort)=\(portAlive ? "监听中" : "未监听") · 系统代理=\(sysProxyOk ? "已开启" : "未开启")",
-            guidance: "请确保 Clash Verge Rev 已启动且开启「系统代理」与混合端口 \(cPort)。",
-            fixAction: .openClashVerge
-        ))
+        let skipDetail = portAlive ? "未配置静态住宅 IP，无法校验出口" : "Clash 端口 \(cPort) 未启动，跳过实时测速"
+        let skipGuidance = "先完成 Clash 配置并启动 Clash Verge Rev，再点击「重新自检」。"
 
-        // --- Category 4: Live Dual-Track Exit Trace ---
         if portAlive && !expectedIP.isEmpty {
-            let claudeTr = traceEndpoint("https://claude.ai/cdn-cgi/trace", clashPort: cPort)
-            let claudeOk = claudeTr["ip"] == expectedIP && claudeTr["loc"] == "US"
-            emit(CheckItem(
-                id: "live_claude",
-                category: .liveTrace,
-                title: "实时实测：Claude 命中独享美国静态住宅",
-                status: claudeOk ? .pass : .fail,
-                detail: formatTrace(claudeTr),
-                guidance: "未命中预期住宅 IP (\(expectedIP))，请检查 Clash 是否在规则模式、🤖 AI 组是否选中住宅节点及前置是否连通。",
-                fixAction: .reloadClash
-            ))
-
             let gptTr = traceEndpoint("https://chatgpt.com/cdn-cgi/trace", clashPort: cPort)
             let gptOk = gptTr["ip"] == expectedIP && gptTr["loc"] == "US"
             emit(CheckItem(
                 id: "live_gpt",
-                category: .liveTrace,
+                category: .commonAI,
                 title: "实时实测：ChatGPT / OpenAI 命中独享美国静态住宅",
                 status: gptOk ? .pass : .fail,
                 detail: formatTrace(gptTr),
@@ -579,7 +534,7 @@ enum SystemEngine {
             let dailyOk = !(dailyTr["ip"] ?? "").isEmpty && dailyTr["ip"] != expectedIP
             emit(CheckItem(
                 id: "live_daily",
-                category: .liveTrace,
+                category: .commonAI,
                 title: "实时实测：日常流量走原有机场（不消耗住宅流量）",
                 status: dailyOk ? .pass : .warn,
                 detail: formatTrace(dailyTr),
@@ -587,14 +542,38 @@ enum SystemEngine {
                 fixAction: .openClashVerge
             ))
         } else {
-            let skipDetail = portAlive ? "未配置静态住宅 IP，无法校验出口" : "Clash 端口 \(cPort) 未启动，跳过实时测速"
-            let skipGuidance = "先完成 Clash 配置并启动 Clash Verge Rev，再点击「重新自检」。"
-            emit(CheckItem(id: "live_claude", category: .liveTrace, title: "实时实测：Claude 命中独享美国静态住宅", status: .fail, detail: skipDetail, guidance: skipGuidance, fixAction: .applyClashConfig))
-            emit(CheckItem(id: "live_gpt", category: .liveTrace, title: "实时实测：ChatGPT / OpenAI 命中独享美国静态住宅", status: .fail, detail: skipDetail, guidance: skipGuidance, fixAction: .applyClashConfig))
-            emit(CheckItem(id: "live_daily", category: .liveTrace, title: "实时实测：日常流量走原有机场（不消耗住宅流量）", status: .fail, detail: skipDetail, guidance: skipGuidance, fixAction: .applyClashConfig))
+            emit(CheckItem(id: "live_gpt", category: .commonAI, title: "实时实测：ChatGPT / OpenAI 命中独享美国静态住宅", status: .fail, detail: skipDetail, guidance: skipGuidance, fixAction: .applyClashConfig))
+            emit(CheckItem(id: "live_daily", category: .commonAI, title: "实时实测：日常流量走原有机场（不消耗住宅流量）", status: .fail, detail: skipDetail, guidance: skipGuidance, fixAction: .applyClashConfig))
         }
 
-        // --- Category 5: Claude CLI Dual-Layer Kill Switch ---
+        // --- Group 3: Claude 专属防封保护 (6) ---
+        let extraRulesOk = ["160.79.104.0/23", "PROCESS-NAME,claude", "PROCESS-NAME,Gemini", "withpersona.com"].allSatisfy { yamlTxt.contains($0) }
+        emit(CheckItem(
+            id: "extra_ai_rules",
+            category: .claudeOnly,
+            title: "Anthropic 官方 IP 段 + CLI 进程兜底 + Persona KYC 规则",
+            status: extraRulesOk ? .pass : .fail,
+            detail: extraRulesOk ? "官方 CIDR + claude/Gemini/Codex 进程 + withpersona.com 齐全" : "缺少部分兜底规则",
+            guidance: "一键写入完整版 Script.js 并重载 Clash 即可补全。",
+            fixAction: .applyClashConfig
+        ))
+
+        if portAlive && !expectedIP.isEmpty {
+            let claudeTr = traceEndpoint("https://claude.ai/cdn-cgi/trace", clashPort: cPort)
+            let claudeOk = claudeTr["ip"] == expectedIP && claudeTr["loc"] == "US"
+            emit(CheckItem(
+                id: "live_claude",
+                category: .claudeOnly,
+                title: "实时实测：Claude 命中独享美国静态住宅",
+                status: claudeOk ? .pass : .fail,
+                detail: formatTrace(claudeTr),
+                guidance: "未命中预期住宅 IP (\(expectedIP))，请检查 Clash 是否在规则模式、🤖 AI 组是否选中住宅节点及前置是否连通。",
+                fixAction: .reloadClash
+            ))
+        } else {
+            emit(CheckItem(id: "live_claude", category: .claudeOnly, title: "实时实测：Claude 命中独享美国静态住宅", status: .fail, detail: skipDetail, guidance: skipGuidance, fixAction: .applyClashConfig))
+        }
+
         let realClaudeExists = fm.isExecutableFile(atPath: config.realClaudePath) || fm.isExecutableFile(atPath: detectRealClaudeBinary())
         let whichOut = runShell("which claude 2>/dev/null").stdout.trimmingCharacters(in: .whitespacesAndNewlines)
         let whichOk = whichOut == wrapperPath
@@ -602,14 +581,14 @@ enum SystemEngine {
         if !realClaudeExists && !fm.fileExists(atPath: wrapperPath) {
             let notInstalledDetail = "本机未安装 Claude Code CLI（如仅用网页版可忽略）"
             let notInstalledGuide = "仅在浏览器使用 Claude/ChatGPT/Gemini 时无需安装 CLI；如后续安装了 Claude Code 再点击一键加锁即可。"
-            emit(CheckItem(id: "claude_wrapper_path", category: .claudeGuard, title: "外层硬熔断脚本排在 PATH 第一顺位", status: .warn, detail: notInstalledDetail, guidance: notInstalledGuide, fixAction: nil))
-            emit(CheckItem(id: "claude_wrapper_lock", category: .claudeGuard, title: "外层包装脚本已加 macOS 防覆盖锁（uchg）", status: .warn, detail: notInstalledDetail, guidance: notInstalledGuide, fixAction: nil))
-            emit(CheckItem(id: "claude_settings_env", category: .claudeGuard, title: "内层 ~/.claude/settings.json 环境变量完好且无中转残留", status: .warn, detail: notInstalledDetail, guidance: notInstalledGuide, fixAction: nil))
-            emit(CheckItem(id: "claude_auth", category: .claudeGuard, title: "Claude CLI 官方登录态（firstParty）", status: .warn, detail: notInstalledDetail, guidance: notInstalledGuide, fixAction: nil))
+            emit(CheckItem(id: "claude_wrapper_path", category: .claudeOnly, title: "外层硬熔断脚本排在 PATH 第一顺位", status: .warn, detail: notInstalledDetail, guidance: notInstalledGuide, fixAction: nil))
+            emit(CheckItem(id: "claude_wrapper_lock", category: .claudeOnly, title: "外层包装脚本已加 macOS 防覆盖锁（uchg）", status: .warn, detail: notInstalledDetail, guidance: notInstalledGuide, fixAction: nil))
+            emit(CheckItem(id: "claude_settings_env", category: .claudeOnly, title: "内层 ~/.claude/settings.json 环境变量完好且无中转残留", status: .warn, detail: notInstalledDetail, guidance: notInstalledGuide, fixAction: nil))
+            emit(CheckItem(id: "claude_auth", category: .claudeOnly, title: "Claude CLI 官方登录态（firstParty）", status: .warn, detail: notInstalledDetail, guidance: notInstalledGuide, fixAction: nil))
         } else {
             emit(CheckItem(
                 id: "claude_wrapper_path",
-                category: .claudeGuard,
+                category: .claudeOnly,
                 title: "外层硬熔断脚本排在 PATH 第一顺位",
                 status: whichOk ? .pass : .fail,
                 detail: displayWhich.isEmpty ? "未检测到 claude 命令" : "命中: \(displayWhich)",
@@ -621,7 +600,7 @@ enum SystemEngine {
             let lockOk = lsFlags.contains("uchg") && lsFlags.contains("-r-xr-xr-x")
             emit(CheckItem(
                 id: "claude_wrapper_lock",
-                category: .claudeGuard,
+                category: .claudeOnly,
                 title: "外层包装脚本已加 macOS 防覆盖锁（uchg）",
                 status: lockOk ? .pass : .fail,
                 detail: lockOk ? "已锁定 (-r-xr-xr-x uchg)，防官方安装器误覆盖" : (fm.fileExists(atPath: wrapperPath) ? "脚本存在但未上 uchg 防覆盖锁" : "包装脚本尚未创建"),
@@ -632,7 +611,7 @@ enum SystemEngine {
             let settingsRes = checkSettingsJson(clashPort: cPort, expectedTZ: config.timezone)
             emit(CheckItem(
                 id: "claude_settings_env",
-                category: .claudeGuard,
+                category: .claudeOnly,
                 title: "内层 ~/.claude/settings.json 环境变量完好且无中转残留",
                 status: settingsRes.ok ? .pass : .fail,
                 detail: settingsRes.detail,
@@ -643,7 +622,7 @@ enum SystemEngine {
             let authStatus = checkClaudeAuth()
             emit(CheckItem(
                 id: "claude_auth",
-                category: .claudeGuard,
+                category: .claudeOnly,
                 title: "Claude CLI 官方登录态（firstParty）",
                 status: authStatus.status,
                 detail: authStatus.detail,
@@ -652,13 +631,38 @@ enum SystemEngine {
             ))
         }
 
-        // --- Category 6: Hygiene & Isolation ---
+        // --- Group 4: 其它（系统防漏与旧残留） (4) ---
+        let svc = config.activeNetworkService
+        let wifiInfo = run("/usr/sbin/networksetup", ["-getinfo", svc]).stdout
+        let wifiV6Off = wifiInfo.contains("IPv6: Off")
+        emit(CheckItem(
+            id: "mac_ipv6",
+            category: .others,
+            title: "Mac 当前网卡（\(svc)）已关闭 IPv6",
+            status: wifiV6Off ? .pass : .fail,
+            detail: wifiV6Off ? "\(svc): IPv6: Off" : "\(svc) 当前未关闭 IPv6（切手机 5G 热点易泄露国内 IPv6）",
+            guidance: "点击右侧「一键关 IPv6」（可能弹出系统管理员密码确认）彻底封死 IPv6 旁路。",
+            fixAction: .disableWifiIPv6
+        ))
+
+        let scProxy = run("/usr/sbin/scutil", ["--proxy"]).stdout
+        let sysProxyOk = scProxy.contains("HTTPEnable : 1") && scProxy.contains("HTTPPort : \(cPort)")
+        emit(CheckItem(
+            id: "local_port_proxy",
+            category: .others,
+            title: "本地代理端口 127.0.0.1:\(cPort) 与系统代理在线",
+            status: (portAlive && sysProxyOk) ? .pass : .fail,
+            detail: "端口 \(cPort)=\(portAlive ? "监听中" : "未监听") · 系统代理=\(sysProxyOk ? "已开启" : "未开启")",
+            guidance: "请确保 Clash Verge Rev 已启动且开启「系统代理」与混合端口 \(cPort)。",
+            fixAction: .openClashVerge
+        ))
+
         // Targeted lookup (5ms, never dumps full user Keychain!)
         let kcLookup = run("/usr/bin/security", ["find-generic-password", "-s", "Claude Safe Storage"], timeout: 5)
         let hasOldSafe = (kcLookup.code == 0)
         emit(CheckItem(
             id: "hygiene_keychain",
-            category: .hygiene,
+            category: .others,
             title: "macOS 本地钥匙串无旧 Claude 桌面端残留（Claude Safe Storage）",
             status: !hasOldSafe ? .pass : .fail,
             detail: hasOldSafe ? "检测到旧的 Claude Safe Storage 条目" : "干净（无旧桌面端钥匙串残留）",
@@ -670,7 +674,7 @@ enum SystemEngine {
         let oldCaches = ((try? fm.contentsOfDirectory(atPath: cachesDir)) ?? []).filter { $0.hasPrefix("com.anthropic.claudefordesktop") }
         emit(CheckItem(
             id: "hygiene_cache",
-            category: .hygiene,
+            category: .others,
             title: "本机无旧 Claude Desktop 缓存残留",
             status: oldCaches.isEmpty ? .pass : .fail,
             detail: oldCaches.isEmpty ? "干净（无旧桌面端缓存）" : "发现残留: \(oldCaches.joined(separator: ", "))",

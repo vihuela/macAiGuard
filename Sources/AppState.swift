@@ -195,8 +195,8 @@ final class AppState: ObservableObject {
         self.items = placeholders
         self.scanCompletedCount = 0
         self.scanTotalCount = placeholders.count
-        self.activeScanCategory = .clashCore
-        setBanner(isPlain ? "正在帮你逐项安全体检（0/\(placeholders.count)）..." : "正在逐项巡检 6 大模块（0/\(placeholders.count)）...", isError: false)
+        self.activeScanCategory = .clashBoost
+        setBanner(isPlain ? "正在帮你逐项安全体检（0/\(placeholders.count)）..." : "正在逐项巡检 4 大模块（0/\(placeholders.count)）...", isError: false)
         let currentCfg = config
 
         Task.detached {

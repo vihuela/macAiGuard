@@ -36,23 +36,19 @@ enum CheckStatus: String, Sendable {
 }
 
 enum CheckCategory: String, CaseIterable, Identifiable, Sendable {
-    case clashCore = "一、Clash Verge 核心与性能"
-    case aiRouting = "二、AI 专线策略组与防漏规则"
-    case systemNet = "三、本机网络与 IPv6 防旁路"
-    case liveTrace = "四、实时双轨出口实测"
-    case claudeGuard = "五、Claude CLI 双层硬熔断"
-    case hygiene = "六、旧残留与边界隔离"
+    case clashBoost = "一、Clash 满血加强"
+    case commonAI   = "二、GPT / Gemini / Claude 公共 AI 配置"
+    case claudeOnly = "三、Claude 专属防封保护"
+    case others     = "四、其它（系统防漏与旧残留）"
 
     var id: String { rawValue }
 
     var icon: String {
         switch self {
-        case .clashCore: return "cpu.fill"
-        case .aiRouting: return "shield.lefthalf.filled"
-        case .systemNet: return "wifi"
-        case .liveTrace: return "globe.americas.fill"
-        case .claudeGuard: return "terminal.fill"
-        case .hygiene: return "sparkles"
+        case .clashBoost: return "bolt.fill"
+        case .commonAI:   return "shield.lefthalf.filled"
+        case .claudeOnly: return "lock.shield.fill"
+        case .others:     return "wrench.and.screwdriver.fill"
         }
     }
 }

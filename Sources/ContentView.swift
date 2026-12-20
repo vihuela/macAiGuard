@@ -268,9 +268,10 @@ struct ContentView: View {
     private let appleRed = Color(red: 1.0, green: 0.27, blue: 0.23)       // #FF453A
     private let appleOrange = Color(red: 1.0, green: 0.62, blue: 0.04)    // #FF9F0A
 
-    // Balanced 11 + 11 two-column module pairing for right Bento grid
-    private let leftColumnCategories: [CheckCategory] = [.clashCore, .systemNet, .claudeGuard]
-    private let rightColumnCategories: [CheckCategory] = [.aiRouting, .liveTrace, .hygiene]
+    // Balanced 11 + 11 two-column 4-card Bento quad (5+6 left, 7+4 right)
+    private let leftColumnCategories: [CheckCategory] = [.clashBoost, .claudeOnly]
+    private let rightColumnCategories: [CheckCategory] = [.commonAI, .others]
+    private let iproyalInviteURL = "https://iproyal.cn/?r=1895724"
 
     var body: some View {
         ZStack {
@@ -799,6 +800,70 @@ struct ContentView: View {
     // MARK: - Tab 2: Setup / Edit Config (Clean Apple Forms)
     @ViewBuilder
     private var setupTabContent: some View {
+        // Card 0 (Top of Setup Tab): IPRoyal Invite Link & Concise 4-Step Purchase Guide
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 6) {
+                Image(systemName: "cart.fill")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundColor(appleCyan)
+                Text(state.isPlain ? "还没买专属宽带？去 IPRoyal 购买" : "获取美国静态住宅 IP（IPRoyal）")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.90))
+                Spacer()
+                Text("约 $4/月")
+                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .foregroundColor(appleGreen.opacity(0.92))
+            }
+
+            HStack(spacing: 6) {
+                Button(action: { state.openURL(iproyalInviteURL) }) {
+                    HStack(spacing: 5) {
+                        Text(state.isPlain ? "前往 IPRoyal 购买（邀请链接）" : "打开 IPRoyal 邀请通道")
+                            .font(.system(size: 12, weight: .semibold))
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: 10, weight: .bold))
+                    }
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6.5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(LinearGradient(colors: [appleBlue, appleCyan.opacity(0.85)], startPoint: .leading, endPoint: .trailing))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.28), lineWidth: 0.75)
+                    )
+                }
+                .buttonStyle(.plain)
+                .help(iproyalInviteURL)
+
+                Button(action: { state.copyText(iproyalInviteURL, label: "IPRoyal 邀请链接") }) {
+                    Image(systemName: "doc.on.doc")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundColor(.white.opacity(0.82))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 7)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.white.opacity(0.18), lineWidth: 0.75))
+                }
+                .buttonStyle(.plain)
+                .help("复制邀请链接：\(iproyalInviteURL)")
+            }
+
+            VStack(alignment: .leading, spacing: 3.5) {
+                Text("1. 注册登录后，左侧点「代理 → ISP」→「创建新的订单」")
+                Text("2. 选「专属代理」+「30 Days+」，数量改回「1 代理服务器」（默认勾 5 个）")
+                Text("3. 点「添加国家」选「美国 (US)」下单付款")
+                Text("4. 回到「ISP」把协议改为「SOCKS5」（端口变 12324），点「复制代理」粘到下方")
+            }
+            .font(.system(size: 10.6))
+            .foregroundColor(.white.opacity(0.68))
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .liquidGlass(cornerRadius: 16, tint: appleCyan, tintOpacity: 0.05, highlightOpacity: 0.30)
+
         VStack(alignment: .leading, spacing: 8) {
             Text(state.isPlain ? "一整行快速填入" : "快捷粘贴解析")
                 .font(.system(size: 12.5, weight: .semibold))
@@ -837,9 +902,22 @@ struct ContentView: View {
 
             labeledField(state.isPlain ? "专属美国地址 (IP)" : "静态住宅 IP") {
                 HStack(spacing: 6) {
-                    TextField("例如 203.0.113.10", text: $state.config.server)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 12.5, design: .monospaced))
+                    if state.privacyMode && !state.isRevealed("setup_ip") && !state.config.server.isEmpty {
+                        SpoilerValue(
+                            text: state.config.server,
+                            isRevealed: false,
+                            font: .system(size: 12.5, design: .monospaced),
+                            onTap: { state.toggleReveal("setup_ip") }
+                        )
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
+                    } else {
+                        TextField("例如 203.0.113.10", text: $state.config.server)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 12.5, design: .monospaced))
+                    }
                     Button(state.isPlain ? "测干净度" : "测纯净度") { state.refreshIPPurity() }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
@@ -1263,7 +1341,7 @@ struct ContentView: View {
                 .lineLimit(1)
             Spacer()
 
-            Text("v2.2")
+            Text("v2.3")
                 .font(.system(size: 10.5, design: .monospaced))
                 .foregroundColor(.white.opacity(0.38))
 

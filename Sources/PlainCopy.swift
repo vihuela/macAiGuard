@@ -14,12 +14,10 @@ enum PlainCopy {
     static func categoryTitle(_ cat: CheckCategory, mode: DisplayMode) -> String {
         guard mode == .plain else { return cat.rawValue }
         switch cat {
-        case .clashCore:   return "一、代理软件与网速优化"
-        case .aiRouting:   return "二、AI 专属防封防漏保护"
-        case .systemNet:   return "三、电脑网络防偷跑设置"
-        case .liveTrace:   return "四、实际联网效果实测"
-        case .claudeGuard: return "五、Claude 命令行防封锁"
-        case .hygiene:     return "六、旧账号痕迹清理检查"
+        case .clashBoost: return "一、Clash 满血加强"
+        case .commonAI:   return "二、GPT / Gemini / Claude 公共专线"
+        case .claudeOnly: return "三、Claude 专属防封保护"
+        case .others:     return "四、其它（防偷跑与旧痕迹清理）"
         }
     }
 
