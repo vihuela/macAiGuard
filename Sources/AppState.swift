@@ -147,7 +147,9 @@ final class AppState: ObservableObject {
         config.password = parsed.pass
         quickPasteLine = ""
         if parsed.warnedHTTPPort {
-            setBanner("已自动解析，并检测到 12323 (HTTP) 端口 —— 已自动校正为稳健的 12324 (SOCKS5) 端口！", isError: false)
+            setBanner(isPlain ? "已自动填好，并把容易断线的 12323 端口改成了稳定的 12324！" : "已自动解析，并检测到 12323 (HTTP) 端口 —— 已自动校正为稳健的 12324 (SOCKS5) 端口！", isError: false)
+        } else if privacyMode {
+            setBanner(isPlain ? "已自动填好专属宽带信息（端口 \(parsed.port)），正在帮你检测干净度..." : "已自动解析静态住宅代理信息（端口 \(parsed.port)，隐私模式下隐藏 IP）", isError: false)
         } else {
             setBanner("已自动解析静态住宅代理信息（\(parsed.server):\(parsed.port)）", isError: false)
         }

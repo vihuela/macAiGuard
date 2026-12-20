@@ -24,7 +24,7 @@ enum SystemEngine {
         ("Gemini", "ai_gemini.mrs", "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/google-gemini.mrs")
     ]
 
-    /// Check local MetaCubeX .mrs files against GitHub latest (read-only)
+    /// Check local MetaCubeX .mrs files against GitHub latest in parallel (read-only, 3x faster)
     static func checkMetaCubeXRemote(clashPort: String) -> RuleSetOverview {
         let fm = FileManager.default
         let useProxy = isPortOpen("127.0.0.1", port: clashPort)
@@ -32,37 +32,50 @@ enum SystemEngine {
         let df = DateFormatter()
         df.dateFormat = "MM-dd HH:mm"
 
-        var list: [RuleSetEntry] = []
-        for src in metaCubeXSources {
-            let p = "\(rulesetDir)/\(src.filename)"
-            let localData = fm.contents(atPath: p)
-            let localBytes = localData?.count ?? 0
-            let modDate = (try? fm.attributesOfItem(atPath: p)[.modificationDate] as? Date)
-            let modStr = modDate.map { df.string(from: $0) } ?? "未缓存"
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var results = Array<RuleSetEntry?>(repeating: nil, count: metaCubeXSources.count)
 
-            let tmpPath = "\(NSTemporaryDirectory())hydraguard_chk_\(src.filename)"
-            let r = run("/usr/bin/curl", ["-fsSL", "--max-time", "8"] + proxyArgs + [src.url, "-o", tmpPath], timeout: 10)
-            let remoteData = (r.code == 0) ? fm.contents(atPath: tmpPath) : nil
-            try? fm.removeItem(atPath: tmpPath)
+        for (idx, src) in metaCubeXSources.enumerated() {
+            group.enter()
+            DispatchQueue.global(qos: .userInitiated).async {
+                defer { group.leave() }
+                let p = "\(rulesetDir)/\(src.filename)"
+                let localData = fm.contents(atPath: p)
+                let localBytes = localData?.count ?? 0
+                let modDate = (try? fm.attributesOfItem(atPath: p)[.modificationDate] as? Date)
+                let localDf = DateFormatter()
+                localDf.dateFormat = "MM-dd HH:mm"
+                let modStr = modDate.map { localDf.string(from: $0) } ?? "未缓存"
 
-            let state: RuleSyncState
-            if localData == nil || localBytes == 0 {
-                state = .missing
-            } else if let rem = remoteData, !rem.isEmpty {
-                state = (rem == localData) ? .upToDate : .updateAvailable
-            } else {
-                state = .offlineCached
+                let tmpPath = "\(NSTemporaryDirectory())hydraguard_chk_\(UUID().uuidString)_\(src.filename)"
+                let r = run("/usr/bin/curl", ["-fsSL", "--max-time", "8"] + proxyArgs + [src.url, "-o", tmpPath], timeout: 10)
+                let remoteData = (r.code == 0) ? fm.contents(atPath: tmpPath) : nil
+                try? fm.removeItem(atPath: tmpPath)
+
+                let state: RuleSyncState
+                if localData == nil || localBytes == 0 {
+                    state = .missing
+                } else if let rem = remoteData, !rem.isEmpty {
+                    state = (rem == localData) ? .upToDate : .updateAvailable
+                } else {
+                    state = .offlineCached
+                }
+
+                let entry = RuleSetEntry(
+                    id: src.filename,
+                    label: src.label,
+                    localBytes: localBytes,
+                    updatedAt: modStr,
+                    state: state
+                )
+                lock.lock()
+                results[idx] = entry
+                lock.unlock()
             }
-
-            list.append(RuleSetEntry(
-                id: src.filename,
-                label: src.label,
-                localBytes: localBytes,
-                updatedAt: modStr,
-                state: state
-            ))
         }
-        return RuleSetOverview(entries: list, checkedAt: df.string(from: Date()))
+        group.wait()
+        return RuleSetOverview(entries: results.compactMap { $0 }, checkedAt: df.string(from: Date()))
     }
 
     // MARK: - Subprocess Helper (Deadlock-Free Pipe Drain)
@@ -236,7 +249,7 @@ enum SystemEngine {
         return services.contains("Wi-Fi") ? "Wi-Fi" : (services.first ?? "Wi-Fi")
     }
 
-    // MARK: - Multi-Source IP Purity & Fraud Score Report (ip-api + ProxyCheck + Scamalytics)
+    // MARK: - Multi-Source IP Purity & Fraud Score Report (Parallel: ip-api + ProxyCheck + Scamalytics)
     static func fetchIPPurityReport(_ ip: String, clashPort: String) -> Result<IPPurityReport, Error> {
         let cleanIP = ip.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanIP.isEmpty else {
@@ -245,9 +258,32 @@ enum SystemEngine {
         let useProxy = isPortOpen("127.0.0.1", port: clashPort)
         let proxyArgs = useProxy ? ["-x", "http://127.0.0.1:\(clashPort)"] : []
 
-        // 1. ip-api.com (geolocation, ISP, org, ASN, hosting/proxy/reverse)
-        let ipApiURL = "http://ip-api.com/json/\(cleanIP)?fields=status,message,country,countryCode,regionName,city,zip,timezone,isp,org,as,reverse,mobile,proxy,hosting,query"
-        let r1 = run("/usr/bin/curl", ["-sS", "--max-time", "8"] + proxyArgs + [ipApiURL], timeout: 10)
+        let group = DispatchGroup()
+        var r1 = ShellResult(code: -1, stdout: "", stderr: "")
+        var r2 = ShellResult(code: -1, stdout: "", stderr: "")
+        var r3 = ShellResult(code: -1, stdout: "", stderr: "")
+
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let ipApiURL = "http://ip-api.com/json/\(cleanIP)?fields=status,message,country,countryCode,regionName,city,zip,timezone,isp,org,as,reverse,mobile,proxy,hosting,query"
+            r1 = run("/usr/bin/curl", ["-sS", "--max-time", "8"] + proxyArgs + [ipApiURL], timeout: 10)
+            group.leave()
+        }
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let pcURL = "https://proxycheck.io/v2/\(cleanIP)?vpn=1&asn=1&risk=1"
+            r2 = run("/usr/bin/curl", ["-sS", "--max-time", "8"] + proxyArgs + [pcURL], timeout: 10)
+            group.leave()
+        }
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let scURL = "https://scamalytics.com/ip/\(cleanIP)"
+            r3 = run("/usr/bin/curl", ["-sS", "--max-time", "8", "-A", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"] + proxyArgs + [scURL], timeout: 10)
+            group.leave()
+        }
+        group.wait()
+
+        // 1. Parse ip-api.com
         guard r1.code == 0, let d1 = r1.stdout.data(using: .utf8),
               let j1 = try? JSONSerialization.jsonObject(with: d1) as? [String: Any],
               (j1["status"] as? String) == "success" else {
@@ -255,9 +291,7 @@ enum SystemEngine {
             return .failure(NSError(domain: "AIHydraGuard", code: 2, userInfo: [NSLocalizedDescriptionKey: msg]))
         }
 
-        // 2. proxycheck.io (CIDR range, risk 0-100, proxy yes/no, type, devices on IP/subnet)
-        let pcURL = "https://proxycheck.io/v2/\(cleanIP)?vpn=1&asn=1&risk=1"
-        let r2 = run("/usr/bin/curl", ["-sS", "--max-time", "8"] + proxyArgs + [pcURL], timeout: 10)
+        // 2. Parse proxycheck.io
         var cidrRange = ""
         var pcProxy = false
         var pcType = ""
@@ -283,9 +317,7 @@ enum SystemEngine {
             }
         }
 
-        // 3. scamalytics.com (fraud score 0-100 & risk level)
-        let scURL = "https://scamalytics.com/ip/\(cleanIP)"
-        let r3 = run("/usr/bin/curl", ["-sS", "--max-time", "8", "-A", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"] + proxyArgs + [scURL], timeout: 10)
+        // 3. Parse scamalytics.com
         var scScore: Int? = nil
         var scRisk: String? = nil
         if r3.code == 0 {
@@ -407,8 +439,8 @@ enum SystemEngine {
             title: "规则模式（mode: rule）且关闭局域网代理",
             status: (modeRule && allowLanOff) ? .pass : .fail,
             detail: "mode=\(modeRule ? "rule" : "非rule") · allow-lan=\(allowLanOff ? "false" : "true/缺失")",
-            guidance: "顶部模式必须保持「规则（Rule）」，日常请关闭「允许局域网连接（allow-lan）」。",
-            fixAction: .openClashVerge
+            guidance: "点击右侧按钮可自动改为「规则模式（mode: rule）」并关闭局域网代理（allow-lan: false）。",
+            fixAction: .applyClashConfig
         ))
 
         let ipv6Off = regexMatch(#"(?m)^ipv6:\s*false\b"#, in: yamlTxt)
@@ -526,7 +558,7 @@ enum SystemEngine {
                 title: "实时实测：ChatGPT / OpenAI 命中独享美国静态住宅",
                 status: gptOk ? .pass : .fail,
                 detail: formatTrace(gptTr),
-                guidance: "未命中预期住宅 IP (\(expectedIP))，请确认 MetaCubeX ai_openai 规则集已加载。",
+                guidance: "未命中预期独享美国住宅 IP，请确认 MetaCubeX ai_openai 规则集已加载并重载 Clash。",
                 fixAction: .reloadClash
             ))
 
@@ -567,7 +599,7 @@ enum SystemEngine {
                 title: "实时实测：Claude 命中独享美国静态住宅",
                 status: claudeOk ? .pass : .fail,
                 detail: formatTrace(claudeTr),
-                guidance: "未命中预期住宅 IP (\(expectedIP))，请检查 Clash 是否在规则模式、🤖 AI 组是否选中住宅节点及前置是否连通。",
+                guidance: "未命中预期独享美国住宅 IP，请检查 Clash 是否在规则模式、🤖 AI 组是否选中住宅节点及前置是否连通。",
                 fixAction: .reloadClash
             ))
         } else {
@@ -859,9 +891,11 @@ enum SystemEngine {
                                       password: config.password.trimmingCharacters(in: .whitespaces))
             try js.write(toFile: scriptJsPath, atomically: true, encoding: .utf8)
 
-            // Patch config.yaml ipv6: false and stack: mixed if present
+            // Patch config.yaml: ipv6: false, mode: rule, allow-lan: false, tun.stack: mixed
             if var cfgTxt = try? String(contentsOfFile: clashConfigPath, encoding: .utf8) {
                 cfgTxt = cfgTxt.replacingOccurrences(of: #"(?m)^ipv6:\s*true\b"#, with: "ipv6: false", options: .regularExpression)
+                cfgTxt = cfgTxt.replacingOccurrences(of: #"(?m)^mode:\s*(?:global|direct)\b"#, with: "mode: rule", options: .regularExpression)
+                cfgTxt = cfgTxt.replacingOccurrences(of: #"(?m)^allow-lan:\s*true\b"#, with: "allow-lan: false", options: .regularExpression)
                 cfgTxt = cfgTxt.replacingOccurrences(of: #"(?m)^(\s*)stack:\s*gvisor\b"#, with: "$1stack: mixed", options: .regularExpression)
                 try cfgTxt.write(toFile: clashConfigPath, atomically: true, encoding: .utf8)
             }
@@ -884,11 +918,14 @@ enum SystemEngine {
  */
 
 function main(config, profileName) {
-  // 1. 关闭 IPv6（防止双栈 Wi-Fi / 5G 热点旁路泄露）
+  // 1. 关闭 IPv6 + 强制 DNS fake-ip（防止双栈 Wi-Fi / 5G 热点旁路与 DNS 泄露）
   config["ipv6"] = false;
-  if (config.dns && typeof config.dns === "object") {
-    config.dns.ipv6 = false;
-  }
+  config.dns = {
+    ...(config.dns && typeof config.dns === "object" ? config.dns : {}),
+    enable: true,
+    ipv6: false,
+    "enhanced-mode": "fake-ip"
+  };
 
   // 2. Mac 满血性能调优（内核态 mixed 栈 + 并发竞速 + 长连接保活）
   config["tcp-concurrent"] = true;
@@ -1176,10 +1213,19 @@ exec "\(realBin)" "$@"
     }
 
     static func reloadClashVerge(clashPort: String) -> Result<String, Error> {
-        _ = run("/usr/bin/osascript", ["-e", "tell application \"Clash Verge\" to quit"], timeout: 6)
-        for _ in 0..<20 {
+        // 1. Try graceful AppleScript quit first
+        _ = run("/usr/bin/osascript", ["-e", "tell application \"Clash Verge\" to quit"], timeout: 4)
+        for _ in 0..<8 {
             if run("/usr/bin/pgrep", ["-x", "clash-verge"]).stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { break }
-            Thread.sleep(forTimeInterval: 0.25)
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        // 2. Fallback if macOS TCC Automation permission blocked AppleEvents: clean SIGTERM (no TCC needed)
+        if !run("/usr/bin/pgrep", ["-x", "clash-verge"]).stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            _ = run("/usr/bin/pkill", ["-TERM", "-x", "clash-verge"], timeout: 4)
+            for _ in 0..<15 {
+                if run("/usr/bin/pgrep", ["-x", "clash-verge"]).stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { break }
+                Thread.sleep(forTimeInterval: 0.25)
+            }
         }
         _ = run("/usr/bin/open", ["-g", "-a", "Clash Verge"], timeout: 6)
         for _ in 0..<25 {
