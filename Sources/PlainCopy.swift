@@ -36,15 +36,39 @@ enum PlainCopy {
         }
     }
 
+    // Friendly country name for global compliant residential IPs
+    static func friendlyCountry(_ code: String, fallback: String = "") -> String {
+        switch code.uppercased() {
+        case "US": return "美国"
+        case "JP": return "日本"
+        case "GB", "UK": return "英国"
+        case "DE": return "德国"
+        case "SG": return "新加坡"
+        case "CA": return "加拿大"
+        case "AU": return "澳大利亚"
+        case "TW": return "台湾"
+        case "KR": return "韩国"
+        case "FR": return "法国"
+        case "NL": return "荷兰"
+        case "IE": return "爱尔兰"
+        case "CH": return "瑞士"
+        case "SE": return "瑞典"
+        case "NZ": return "新西兰"
+        case "HK": return "香港"
+        default:   return fallback.isEmpty ? code : fallback
+        }
+    }
+
     // IP Purity grade labels
     static func gradeLabel(_ report: IPPurityReport, mode: DisplayMode) -> String {
         guard mode == .plain else { return report.gradeLabel }
+        let region = friendlyCountry(report.countryCode, fallback: "海外")
         switch report.grade {
-        case "S": return "非常干净 · 真实美国家庭宽带"
+        case "S": return "非常干净 · 真实\(region)家庭宽带"
         case "A": return "很干净 · 适合长期主力使用"
         case "B": return "还不错 · 存在轻微风控风险"
         case "C": return "偏脏 · 有机房或多人共用特征"
-        default:  return "风险较高 · 建议更换一条专线"
+        default:  return "风险较高 · 建议更换或升级独享"
         }
     }
 
@@ -60,8 +84,16 @@ enum PlainCopy {
         case "Pacific/Honolulu":    return "美国夏威夷时间"
         case "Europe/London":       return "英国伦敦时间"
         case "Europe/Berlin":       return "德国柏林时间"
+        case "Europe/Paris":        return "法国巴黎时间"
+        case "Europe/Amsterdam":    return "荷兰阿姆斯特丹时间"
         case "Asia/Tokyo":          return "日本东京时间"
         case "Asia/Singapore":      return "新加坡时间"
+        case "Asia/Seoul":          return "韩国首尔时间"
+        case "Asia/Taipei":         return "中国台湾（台北时间）"
+        case "Asia/Hong_Kong":      return "中国香港时间"
+        case "Asia/Shanghai":       return "北京时间"
+        case "America/Toronto":     return "加拿大多伦多时间"
+        case "Australia/Sydney":    return "澳大利亚悉尼时间"
         default:                    return tz
         }
     }
@@ -76,9 +108,9 @@ enum PlainCopy {
         case "clash_tun":          return "已接管全电脑软件流量（网页+客户端）"
         case "clash_perf":         return "已开启网速加速与长连接防断线"
 
-        case "script_exists":      return "专属美国宽带分流规则已配置"
+        case "script_exists":      return item.detail.contains("原有 VPN") ? "AI 分流加固规则已生效（VPN 模式）" : "独享静态住宅分流规则已配置"
         case "ai_fail_closed":     return "专线异常时自动断网，绝不乱串线"
-        case "iproyal_socks5":     return "已锁定最稳定的专线连接方式"
+        case "iproyal_socks5":     return item.detail.contains("未启用独享") ? "独享宽带（可选升级，当前走 VPN）" : "已锁定最稳定的专线连接方式"
         case "ai_quic":            return "已防止 AI 网页卡死、秒切流畅通道"
         case "metacubex_mrs":      return "AI 官网名单已同步到最新"
         case "extra_ai_rules":     return "客户端与身份验证通道均已兜底保护"
@@ -86,9 +118,9 @@ enum PlainCopy {
         case "mac_ipv6":           return "已关闭易暴露位置的备用网络（IPv6）"
         case "local_port_proxy":   return "电脑系统代理开关已正常接通"
 
-        case "live_claude":        return "实测：访问 Claude 走专属美国宽带"
-        case "live_gpt":           return "实测：访问 ChatGPT 走专属美国宽带"
-        case "live_daily":         return "实测：刷日常网站不消耗美国专线流量"
+        case "live_claude":        return item.title.contains("合规海外") ? "实测：访问 Claude 走合规海外节点" : "实测：访问 Claude 走独享静态宽带"
+        case "live_gpt":           return item.title.contains("合规海外") ? "实测：访问 ChatGPT 走合规海外节点" : "实测：访问 ChatGPT 走独享静态宽带"
+        case "live_daily":         return item.title.contains("日常代理") ? "实测：日常代理出口连通正常" : "实测：刷日常网站不消耗独享专线流量"
 
         case "claude_wrapper_path":return "已给命令行工具套上防误连保护壳"
         case "claude_wrapper_lock":return "保护壳已上系统锁，更新也不会失效"
@@ -109,9 +141,13 @@ enum PlainCopy {
         // Keep IP-bearing items intact (with simpler prefix) so SpoilerValue keeps masking them!
         switch item.id {
         case "script_exists":
-            return item.status == .pass
-                ? item.detail.replacingOccurrences(of: "静态住宅 IP:", with: "当前专属地址:")
-                : "还没有填入你的美国专属宽带信息"
+            if item.status == .pass {
+                if item.detail.contains("原有 VPN") {
+                    return "已开启满血与防漏加固（当前用你原有的 VPN 节点）"
+                }
+                return item.detail.replacingOccurrences(of: "静态住宅 IP:", with: "当前专属地址:")
+            }
+            return "尚未开启 AI 加固规则（无需独享 IP 也能一键配好）"
         case "live_claude":
             return item.status == .pass
                 ? humanizeTrace(item.detail, prefix: "当前出口 ")
@@ -139,7 +175,7 @@ enum PlainCopy {
             case "clash_tun":          return "不仅保护浏览器，桌面软件和终端也能保护到"
             case "clash_perf":         return "响应更快，长对话不容易中途断线"
             case "ai_fail_closed":     return "专线万一故障直接拦截，绝不偷偷换 IP"
-            case "iproyal_socks5":     return "已避开容易断开的错误通道"
+            case "iproyal_socks5":     return item.detail.contains("未启用独享") ? "当前走原有 VPN 节点，如需更强防封可随时可选升级" : "已避开容易断开的错误通道"
             case "ai_quic":            return "OpenAI / Claude / Gemini 均已开启顺畅通道"
             case "metacubex_mrs":      return "三大 AI 官网名单均为最新，每天自动更新"
             case "extra_ai_rules":     return "常用软件、隐藏接口和实名认证页全部覆盖"
@@ -219,9 +255,16 @@ enum PlainCopy {
             .replacingOccurrences(of: "ip=", with: prefix)
             .replacingOccurrences(of: "loc=US", with: "美国")
             .replacingOccurrences(of: "loc=JP", with: "日本")
+            .replacingOccurrences(of: "loc=GB", with: "英国")
+            .replacingOccurrences(of: "loc=DE", with: "德国")
+            .replacingOccurrences(of: "loc=SG", with: "新加坡")
+            .replacingOccurrences(of: "loc=CA", with: "加拿大")
+            .replacingOccurrences(of: "loc=AU", with: "澳大利亚")
+            .replacingOccurrences(of: "loc=FR", with: "法国")
+            .replacingOccurrences(of: "loc=NL", with: "荷兰")
+            .replacingOccurrences(of: "loc=KR", with: "韩国")
             .replacingOccurrences(of: "loc=HK", with: "香港")
             .replacingOccurrences(of: "loc=TW", with: "台湾")
-            .replacingOccurrences(of: "loc=SG", with: "新加坡")
             .replacingOccurrences(of: "loc=", with: "地区:")
             .replacingOccurrences(of: "colo=", with: "节点:")
     }

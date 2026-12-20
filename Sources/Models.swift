@@ -92,6 +92,7 @@ struct ISPConfig: Sendable, Equatable {
     var port: String = "12324"
     var username: String = ""
     var password: String = ""
+    var countryCode: String = "US"
     var clashPort: String = "7897"
     var timezone: String = "America/Los_Angeles"
     var realClaudePath: String = "/opt/homebrew/bin/claude"
@@ -103,6 +104,21 @@ struct ISPConfig: Sendable, Equatable {
         !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
         !password.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
+
+    /// True if user started typing static IP fields partially (so we warn instead of silently ignoring)
+    var hasPartialISPInput: Bool {
+        let s = !server.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let u = !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let p = !password.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return (s || u || p) && !isISPComplete
+    }
+}
+
+struct VPNNodeSnapshot: Sendable {
+    let nodeName: String        // e.g. "🇨🇳 TWN 台湾 01"
+    let nodeType: String        // e.g. "Trojan" / "Shadowsocks" / "Vless"
+    let aiGroupNode: String     // Active node in 🤖 AI group if present
+    let report: IPPurityReport
 }
 
 struct IPPurityReport: Sendable {

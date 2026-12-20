@@ -387,12 +387,12 @@ enum SystemEngine {
             CheckItem(id: "iproyal_socks5", category: .commonAI, title: "住宅出口锁定 SOCKS5（严禁切 IPRoyal HTTP:12323）", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
             CheckItem(id: "ai_quic", category: .commonAI, title: "AI QUIC（UDP 443）拦截回落 TCP HTTP/2 规则", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
             CheckItem(id: "metacubex_mrs", category: .commonAI, title: "MetaCubeX 每日自动更新规则集（.mrs 本地缓存）", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
-            CheckItem(id: "live_gpt", category: .commonAI, title: "实时实测：ChatGPT / OpenAI 命中独享美国静态住宅", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
+            CheckItem(id: "live_gpt", category: .commonAI, title: "实时实测：ChatGPT / OpenAI 命中独享静态住宅", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
             CheckItem(id: "live_daily", category: .commonAI, title: "实时实测：日常流量走原有机场（不消耗住宅流量）", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
 
             // 三、Claude 专属防封保护 (6)
             CheckItem(id: "extra_ai_rules", category: .claudeOnly, title: "Anthropic 官方 IP 段 + CLI 进程兜底 + Persona KYC 规则", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
-            CheckItem(id: "live_claude", category: .claudeOnly, title: "实时实测：Claude 命中独享美国静态住宅", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
+            CheckItem(id: "live_claude", category: .claudeOnly, title: "实时实测：Claude 命中独享静态住宅", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
             CheckItem(id: "claude_wrapper_path", category: .claudeOnly, title: "外层硬熔断脚本排在 PATH 第一顺位", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
             CheckItem(id: "claude_wrapper_lock", category: .claudeOnly, title: "外层包装脚本已加 macOS 防覆盖锁（uchg）", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
             CheckItem(id: "claude_settings_env", category: .claudeOnly, title: "内层 ~/.claude/settings.json 环境变量完好且无中转残留", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
@@ -487,27 +487,33 @@ enum SystemEngine {
         ))
 
         // --- Group 2: GPT / Gemini / Claude 公共 AI 配置 (7) ---
-        let hasScript = !scriptTxt.isEmpty && !expectedIP.isEmpty
+        let hasScript = scriptTxt.contains("AI Hydra Guard") || scriptTxt.contains("🤖 AI（GPT / Claude / Gemini）")
+        let hasDedicatedIP = !expectedIP.isEmpty
         emit(CheckItem(
             id: "script_exists",
             category: .commonAI,
             title: "全局扩展脚本 Script.js 已配置",
             status: hasScript ? .pass : .fail,
-            detail: hasScript ? "静态住宅 IP: \(expectedIP)" : "尚未写入全局扩展脚本或未填写住宅 IP",
-            guidance: "在左侧填入你的美国静态住宅 ISP 信息（支持粘贴 HOST:PORT:USER:PASS），点击「一键应用全部配置」。",
+            detail: hasScript
+                ? (hasDedicatedIP ? "静态住宅 IP: \(expectedIP)" : "已部署 AI 通用加固脚本（当前使用原有 VPN 节点）")
+                : "尚未写入全局扩展脚本",
+            guidance: "点击右侧「写入 Clash 配置」即可一键生成并启用（无需独享 IP 也能用；填了独享 IP 自动开启专线模式）。",
             fixAction: .applyClashConfig
         ))
 
         let aiGrpBlk = firstCapture(#"(?m)^\s*-\s*name:\s*🤖 AI（GPT / Claude / Gemini）\n((?:[ \t]+.*\n)+?)(?=^\s*-\s*name:|\z)"#, in: yamlTxt) ?? ""
         let aiProxies = allCaptures(#"(?m)^\s*-\s*(.+)$"#, in: aiGrpBlk).map { $0.trimmingCharacters(in: .whitespaces) }
-        let aiStrict = aiProxies.count == 2 && aiProxies.contains("REJECT") && aiProxies.contains(where: { $0.contains("IPRoyal") || $0.contains("静态住宅") })
+        let aiStrictDedicated = aiProxies.count == 2 && aiProxies.contains("REJECT") && aiProxies.contains(where: { $0.contains("IPRoyal") || $0.contains("静态住宅") })
+        let aiSafeVPNOnly = !hasDedicatedIP && !aiProxies.isEmpty && aiProxies.contains("REJECT") && !aiProxies.contains("DIRECT")
         emit(CheckItem(
             id: "ai_fail_closed",
             category: .commonAI,
-            title: "AI 策略组严格 Fail-Closed（仅留 [住宅 IP, REJECT]）",
-            status: aiStrict ? .pass : .fail,
-            detail: aiProxies.isEmpty ? "未检测到 🤖 AI 策略组（请写入并重载 Clash）" : "当前节点: \(aiProxies.joined(separator: ", "))",
-            guidance: "AI 组绝不能出现 DIRECT 或普通机场节点，断流必须直接 REJECT 熔断。",
+            title: "AI 策略组严格 Fail-Closed（绝不直连）",
+            status: (aiStrictDedicated || aiSafeVPNOnly) ? .pass : .fail,
+            detail: aiProxies.isEmpty
+                ? "未检测到 🤖 AI 策略组（请写入并重载 Clash）"
+                : (hasDedicatedIP ? "当前节点: \(aiProxies.joined(separator: ", "))" : "VPN 隔离模式 · \(aiProxies.count) 个候选节点（含 REJECT、无 DIRECT）"),
+            guidance: "AI 组绝不能出现 DIRECT 直连，断流必须 REJECT 熔断；配置独享 IP 后自动锁定 [住宅 IP, REJECT]。",
             fixAction: .applyClashConfig
         ))
 
@@ -516,15 +522,27 @@ enum SystemEngine {
             ?? firstCapture(#"(- [^\n]*dialer-proxy: 🤖 AI · 前置中继（连IPRoyal）[\s\S]{0,420})"#, in: yamlTxt)
             ?? ""
         let socksLocked = iprBlk.contains("type: socks5") && !iprBlk.contains("port: 12323")
-        emit(CheckItem(
-            id: "iproyal_socks5",
-            category: .commonAI,
-            title: "住宅出口锁定 SOCKS5（严禁切 IPRoyal HTTP:12323）",
-            status: socksLocked ? .pass : .fail,
-            detail: socksLocked ? "SOCKS5 链式前置已挂载（避开 12323 中断坑）" : "未检测到 SOCKS5 链式前置或误配了 12323 HTTP 端口",
-            guidance: "实测 IPRoyal HTTP 12323 连 Claude 报 SSL_ERROR_SYSCALL、连 Gemini 报 CONNECT aborted，必须锁定 SOCKS5 (12324)。",
-            fixAction: .applyClashConfig
-        ))
+        if hasDedicatedIP {
+            emit(CheckItem(
+                id: "iproyal_socks5",
+                category: .commonAI,
+                title: "住宅出口锁定 SOCKS5（严禁切 IPRoyal HTTP:12323）",
+                status: socksLocked ? .pass : .fail,
+                detail: socksLocked ? "SOCKS5 链式前置已挂载（避开 12323 中断坑）" : "未检测到 SOCKS5 链式前置或误配了 12323 HTTP 端口",
+                guidance: "实测 IPRoyal HTTP 12323 连 Claude 报 SSL_ERROR_SYSCALL、连 Gemini 报 CONNECT aborted，必须锁定 SOCKS5 (12324)。",
+                fixAction: .applyClashConfig
+            ))
+        } else {
+            emit(CheckItem(
+                id: "iproyal_socks5",
+                category: .commonAI,
+                title: "独享住宅出口（可选升级，当前走 VPN 节点）",
+                status: .pass,
+                detail: "未启用独享 IP，当前走原有 VPN 节点（如需更高 Claude 防封可在左侧可选升级）",
+                guidance: "独享静态住宅 IP 为可选项；如购买了 IPRoyal，切记锁定 SOCKS5 (12324) 避开 HTTP (12323)。",
+                fixAction: nil
+            ))
+        }
 
         let quicOk = ["ai_openai", "ai_anthropic", "ai_gemini"].allSatisfy {
             yamlTxt.contains("AND,((NETWORK,UDP),(DST-PORT,443),(RULE-SET,\($0))),REJECT")
@@ -551,36 +569,48 @@ enum SystemEngine {
         ))
 
         let portAlive = isPortOpen("127.0.0.1", port: cPort)
-        let skipDetail = portAlive ? "未配置静态住宅 IP，无法校验出口" : "Clash 端口 \(cPort) 未启动，跳过实时测速"
-        let skipGuidance = "先完成 Clash 配置并启动 Clash Verge Rev，再点击「重新自检」。"
+        let skipDetail = "Clash 端口 \(cPort) 未启动，跳过实时测速"
+        let skipGuidance = "先启动 Clash Verge Rev，再点击「重新自检」。"
+        let blockedLocs: Set<String> = ["CN", "HK", "MO", "RU", ""]
 
-        if portAlive && !expectedIP.isEmpty {
+        if portAlive {
             let gptTr = traceEndpoint("https://chatgpt.com/cdn-cgi/trace", clashPort: cPort)
-            let gptOk = gptTr["ip"] == expectedIP && gptTr["loc"] == "US"
+            let gptIP = gptTr["ip"] ?? ""
+            let gptLoc = gptTr["loc"] ?? ""
+            let gptOk = hasDedicatedIP
+                ? (gptIP == expectedIP && !blockedLocs.contains(gptLoc))
+                : (!gptIP.isEmpty && !blockedLocs.contains(gptLoc))
             emit(CheckItem(
                 id: "live_gpt",
                 category: .commonAI,
-                title: "实时实测：ChatGPT / OpenAI 命中独享美国静态住宅",
+                title: hasDedicatedIP ? "实时实测：ChatGPT / OpenAI 命中独享静态住宅" : "实时实测：ChatGPT / OpenAI 走合规海外节点",
                 status: gptOk ? .pass : .fail,
                 detail: formatTrace(gptTr),
-                guidance: "未命中预期独享美国住宅 IP，请确认 MetaCubeX ai_openai 规则集已加载并重载 Clash。",
+                guidance: hasDedicatedIP
+                    ? "未命中预期独享静态住宅 IP（或出口在受限地区），请确认 MetaCubeX ai_openai 规则集已加载并重载 Clash。"
+                    : "ChatGPT 出口异常或落在不支持地区（如 CN/HK），请在 Clash「🤖 AI」组选美/日/英/新等合规节点。",
                 fixAction: .reloadClash
             ))
 
             let dailyTr = traceEndpoint("https://www.cloudflare.com/cdn-cgi/trace", clashPort: cPort)
-            let dailyOk = !(dailyTr["ip"] ?? "").isEmpty && dailyTr["ip"] != expectedIP
+            let dailyIP = dailyTr["ip"] ?? ""
+            let dailyOk = hasDedicatedIP
+                ? (!dailyIP.isEmpty && dailyIP != expectedIP)
+                : !dailyIP.isEmpty
             emit(CheckItem(
                 id: "live_daily",
                 category: .commonAI,
-                title: "实时实测：日常流量走原有机场（不消耗住宅流量）",
+                title: hasDedicatedIP ? "实时实测：日常流量走原有机场（不消耗住宅流量）" : "实时实测：日常代理出口连通正常",
                 status: dailyOk ? .pass : .warn,
                 detail: formatTrace(dailyTr),
-                guidance: "若日常流量也显示你的住宅 IP，说明你可能误切了「全局模式」或把住宅节点选到了日常 Proxies 组。",
+                guidance: hasDedicatedIP
+                    ? "若日常流量也显示你的住宅 IP，说明你可能误切了「全局模式」或把住宅节点选到了日常 Proxies 组。"
+                    : "当前日常代理出口连接异常，请检查 Clash 节点是否可用。",
                 fixAction: .openClashVerge
             ))
         } else {
-            emit(CheckItem(id: "live_gpt", category: .commonAI, title: "实时实测：ChatGPT / OpenAI 命中独享美国静态住宅", status: .fail, detail: skipDetail, guidance: skipGuidance, fixAction: .applyClashConfig))
-            emit(CheckItem(id: "live_daily", category: .commonAI, title: "实时实测：日常流量走原有机场（不消耗住宅流量）", status: .fail, detail: skipDetail, guidance: skipGuidance, fixAction: .applyClashConfig))
+            emit(CheckItem(id: "live_gpt", category: .commonAI, title: "实时实测：ChatGPT / OpenAI 出口连通", status: .fail, detail: skipDetail, guidance: skipGuidance, fixAction: .openClashVerge))
+            emit(CheckItem(id: "live_daily", category: .commonAI, title: "实时实测：日常代理出口连通", status: .fail, detail: skipDetail, guidance: skipGuidance, fixAction: .openClashVerge))
         }
 
         // --- Group 3: Claude 专属防封保护 (6) ---
@@ -595,20 +625,26 @@ enum SystemEngine {
             fixAction: .applyClashConfig
         ))
 
-        if portAlive && !expectedIP.isEmpty {
+        if portAlive {
             let claudeTr = traceEndpoint("https://claude.ai/cdn-cgi/trace", clashPort: cPort)
-            let claudeOk = claudeTr["ip"] == expectedIP && claudeTr["loc"] == "US"
+            let claudeIP = claudeTr["ip"] ?? ""
+            let claudeLoc = claudeTr["loc"] ?? ""
+            let claudeOk = hasDedicatedIP
+                ? (claudeIP == expectedIP && !blockedLocs.contains(claudeLoc))
+                : (!claudeIP.isEmpty && !blockedLocs.contains(claudeLoc))
             emit(CheckItem(
                 id: "live_claude",
                 category: .claudeOnly,
-                title: "实时实测：Claude 命中独享美国静态住宅",
+                title: hasDedicatedIP ? "实时实测：Claude 命中独享静态住宅" : "实时实测：Claude 走合规海外节点",
                 status: claudeOk ? .pass : .fail,
                 detail: formatTrace(claudeTr),
-                guidance: "未命中预期独享美国住宅 IP，请检查 Clash 是否在规则模式、🤖 AI 组是否选中住宅节点及前置是否连通。",
+                guidance: hasDedicatedIP
+                    ? "未命中预期独享静态住宅 IP（或出口在受限地区），请检查 Clash 是否在规则模式、🤖 AI 组是否选中住宅节点及前置是否连通。"
+                    : "Claude 出口异常或落在不支持地区（如 CN/HK），请在 Clash「🤖 AI」组选美/日/英/新等合规节点。",
                 fixAction: .reloadClash
             ))
         } else {
-            emit(CheckItem(id: "live_claude", category: .claudeOnly, title: "实时实测：Claude 命中独享美国静态住宅", status: .fail, detail: skipDetail, guidance: skipGuidance, fixAction: .applyClashConfig))
+            emit(CheckItem(id: "live_claude", category: .claudeOnly, title: "实时实测：Claude 出口连通", status: .fail, detail: skipDetail, guidance: skipGuidance, fixAction: .openClashVerge))
         }
 
         let realClaudeExists = fm.isExecutableFile(atPath: config.realClaudePath) || fm.isExecutableFile(atPath: detectRealClaudeBinary())
@@ -876,12 +912,16 @@ enum SystemEngine {
     }
 
     // MARK: - Actions (Apply Configs & Fixes)
+    /// Dedicated static residential IP is OPTIONAL:
+    /// - If `config.isISPComplete` -> generates full dual-track Script.js with dedicated US residential SOCKS5 exit + Fail-Closed.
+    /// - If IP fields are blank -> generates full Clash 满血加强 + AI 通用加固 + Claude 专属加固 using user's existing VPN nodes (no DIRECT)!
     static func applyClashConfig(config: ISPConfig) -> Result<String, Error> {
-        guard config.isISPComplete else {
-            return .failure(NSError(domain: "AIHydraGuard", code: 20, userInfo: [NSLocalizedDescriptionKey: "请先完整填写静态住宅 IP、端口、用户名和密码"]))
+        if config.hasPartialISPInput {
+            return .failure(NSError(domain: "AIHydraGuard", code: 20, userInfo: [NSLocalizedDescriptionKey: "你填写了部分独享 IP 信息，请补齐 IP/端口/用户名/密码，或清空后直接以「原有 VPN 模式」一键配置"]))
         }
+        let useDedicatedIP = config.isISPComplete
         let portNum = Int(config.port.trimmingCharacters(in: .whitespaces)) ?? 12324
-        if portNum == 12323 {
+        if useDedicatedIP && portNum == 12323 {
             return .failure(NSError(domain: "AIHydraGuard", code: 21, userInfo: [NSLocalizedDescriptionKey: "已拦截：请使用 SOCKS5 端口（如 12324），不要使用 IPRoyal 的 HTTP 12323 端口"]))
         }
         _ = createBackup()
@@ -890,10 +930,16 @@ enum SystemEngine {
         let profilesDir = "\(clashDir)/profiles"
         do {
             try fm.createDirectory(atPath: profilesDir, withIntermediateDirectories: true)
-            let js = generateScriptJS(server: config.server.trimmingCharacters(in: .whitespaces),
+            let js: String
+            if useDedicatedIP {
+                js = generateScriptJS(server: config.server.trimmingCharacters(in: .whitespaces),
                                       port: portNum,
                                       username: config.username.trimmingCharacters(in: .whitespaces),
-                                      password: config.password.trimmingCharacters(in: .whitespaces))
+                                      password: config.password.trimmingCharacters(in: .whitespaces),
+                                      countryCode: config.countryCode)
+            } else {
+                js = generateVPNOnlyScriptJS()
+            }
             try js.write(toFile: scriptJsPath, atomically: true, encoding: .utf8)
 
             // Patch config.yaml: ipv6: false, mode: rule, allow-lan: false, tun.stack: mixed
@@ -904,20 +950,165 @@ enum SystemEngine {
                 cfgTxt = cfgTxt.replacingOccurrences(of: #"(?m)^(\s*)stack:\s*gvisor\b"#, with: "$1stack: mixed", options: .regularExpression)
                 try cfgTxt.write(toFile: clashConfigPath, atomically: true, encoding: .utf8)
             }
-            return .success("已写入 Clash 全局扩展脚本 Script.js 与 config.yaml（已自动备份旧配置）")
+            return .success(useDedicatedIP
+                ? "已写入 Clash 独享专线脚本 Script.js 与满血调优（已自动备份旧配置）"
+                : "已写入 Clash 满血调优 + AI 通用加固脚本（原有 VPN 模式，已自动备份旧配置）")
         } catch {
             return .failure(error)
         }
     }
 
-    static func generateScriptJS(server: String, port: Int, username: String, password: String) -> String {
+    /// Generates Clash 满血加强 + AI 通用加固 + Claude 专属规则 WITHOUT requiring a dedicated static IP.
+    static func generateVPNOnlyScriptJS() -> String {
+        return """
+/**
+ * Generated by AI Hydra Guard (AI 九头蛇守卫) — 原有 VPN 满血加固模式（无需独享 IP）
+ * - 释放 Clash 满血性能：关闭 IPv6 + DNS fake-ip + TUN mixed 栈 + tcp-concurrent + keep-alive
+ * - 🤖 AI（GPT / Claude / Gemini）组自动筛选干净海外节点（排除香港/大陆/信息节点）并附带 REJECT 熔断（绝不 DIRECT）
+ * - 拦截 AI QUIC (UDP 443) + MetaCubeX 每日规则集 + Anthropic 官方 IP 段 / CLI 进程兜底 / Persona KYC
+ */
+
+function main(config, profileName) {
+  config["ipv6"] = false;
+  config.dns = {
+    ...(config.dns && typeof config.dns === "object" ? config.dns : {}),
+    enable: true,
+    ipv6: false,
+    "enhanced-mode": "fake-ip"
+  };
+
+  config["tcp-concurrent"] = true;
+  config["keep-alive-interval"] = 15;
+  config["keep-alive-idle"] = 60;
+  if (config.tun && typeof config.tun === "object") {
+    config.tun.stack = "mixed";
+  }
+
+  const aiGroupName = "🤖 AI（GPT / Claude / Gemini）";
+  const allNodes = (config.proxies || [])
+    .filter(p => !/Traffic:|Expire:|剩余|到期|套餐|官网|流量|重置|过期|网址|通知|群组|频道/i.test(p.name))
+    .map(p => p.name);
+
+  // 优先挑美国 / 日本 / 新加坡 / 台湾等支持 GPT/Claude/Gemini 的节点，排除香港/大陆
+  const preferred = allNodes.filter(n => /美国|USA|\\bUS\\b|🇺🇸|日本|JPN|\\bJP\\b|🇯🇵|新加坡|狮城|\\bSG\\b|🇸🇬|台湾|\\bTW\\b|🇹🇼/i.test(n) && !/香港|\\bHK\\b|🇭🇰|中国|\\bCN\\b/i.test(n));
+  const fallback = allNodes.filter(n => !/香港|\\bHK\\b|🇭🇰|中国|\\bCN\\b/i.test(n));
+  const aiCandidates = [...new Set([...(preferred.length > 0 ? preferred : (fallback.length > 0 ? fallback : allNodes)), "REJECT"])];
+
+  let aiIdx = -1;
+  config["proxy-groups"] = (config["proxy-groups"] || []).filter(g => g.name !== "🤖 AI · 前置中继（连IPRoyal）");
+  for (let i = 0; i < config["proxy-groups"].length; i++) {
+    const group = config["proxy-groups"][i];
+    if (group.name === "OpenAI" || group.name === aiGroupName) {
+      group.name = aiGroupName;
+      group.proxies = aiCandidates;
+      aiIdx = i;
+    }
+    if (Array.isArray(group.proxies)) {
+      group.proxies = group.proxies.map(p => (p === "OpenAI" ? aiGroupName : p));
+    }
+  }
+
+  if (aiIdx === -1) {
+    config["proxy-groups"].unshift({
+      name: aiGroupName,
+      type: "select",
+      proxies: aiCandidates
+    });
+  }
+
+  config["rule-providers"] = {
+    ...(config["rule-providers"] || {}),
+    ai_openai: {
+      type: "http", behavior: "domain", format: "mrs",
+      url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/openai.mrs",
+      path: "./ruleset/ai_openai.mrs", interval: 86400
+    },
+    ai_anthropic: {
+      type: "http", behavior: "domain", format: "mrs",
+      url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/anthropic.mrs",
+      path: "./ruleset/ai_anthropic.mrs", interval: 86400
+    },
+    ai_gemini: {
+      type: "http", behavior: "domain", format: "mrs",
+      url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/google-gemini.mrs",
+      path: "./ruleset/ai_gemini.mrs", interval: 86400
+    }
+  };
+
+  const localGuardRules = [
+    "DOMAIN-SUFFIX,local,DIRECT",
+    "IP-CIDR,127.0.0.0/8,DIRECT,no-resolve",
+    "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
+    "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
+    "IP-CIDR,172.16.0.0/12,DIRECT,no-resolve",
+    "IP-CIDR6,::1/128,DIRECT,no-resolve"
+  ];
+
+  const aiRules = [
+    "AND,((NETWORK,UDP),(DST-PORT,443),(RULE-SET,ai_openai)),REJECT",
+    "AND,((NETWORK,UDP),(DST-PORT,443),(RULE-SET,ai_anthropic)),REJECT",
+    "AND,((NETWORK,UDP),(DST-PORT,443),(RULE-SET,ai_gemini)),REJECT",
+    `RULE-SET,ai_openai,${aiGroupName}`,
+    `RULE-SET,ai_anthropic,${aiGroupName}`,
+    `RULE-SET,ai_gemini,${aiGroupName}`,
+    `DOMAIN,openai-api.arkoselabs.com,${aiGroupName}`,
+    `DOMAIN-SUFFIX,client-api.arkoselabs.com,${aiGroupName}`,
+    `DOMAIN-SUFFIX,daily-cloudcode-pa.sandbox.googleapis.com,${aiGroupName}`,
+    `DOMAIN-SUFFIX,autopush-cloudcode-pa.sandbox.googleapis.com,${aiGroupName}`,
+    `DOMAIN-SUFFIX,withpersona.com,${aiGroupName}`,
+    `DOMAIN-SUFFIX,persona.com,${aiGroupName}`,
+    `IP-CIDR,160.79.104.0/23,${aiGroupName},no-resolve`,
+    `IP-CIDR,153.61.224.0/22,${aiGroupName},no-resolve`,
+    `IP-CIDR6,2607:6bc0::/48,${aiGroupName},no-resolve`,
+    `PROCESS-NAME,ChatGPT,${aiGroupName}`,
+    `PROCESS-NAME,Claude,${aiGroupName}`,
+    `PROCESS-NAME,Claude Helper,${aiGroupName}`,
+    `PROCESS-NAME,claude,${aiGroupName}`,
+    `PROCESS-NAME,claude.exe,${aiGroupName}`,
+    `PROCESS-NAME,Codex,${aiGroupName}`,
+    `PROCESS-NAME,Codex (Aperitif),${aiGroupName}`,
+    `PROCESS-NAME,codex,${aiGroupName}`,
+    `PROCESS-NAME,Gemini,${aiGroupName}`
+  ];
+
+  const existingRules = (config.rules || []).map(r =>
+    r.replace(/,OpenAI(,|$)/, `,${aiGroupName}$1`)
+  );
+  const topRules = [...localGuardRules, ...aiRules];
+  const topRuleSet = new Set(topRules);
+  config.rules = [...topRules, ...existingRules.filter(r => !topRuleSet.has(r))];
+
+  return config;
+}
+"""
+    }
+
+    static func dedicatedNodeName(for countryCode: String) -> String {
+        switch countryCode.uppercased() {
+        case "", "US": return "🇺🇸 美国静态住宅 · IPRoyal"
+        case "JP": return "🇯🇵 日本静态住宅 · 独享"
+        case "GB", "UK": return "🇬🇧 英国静态住宅 · 独享"
+        case "DE": return "🇩🇪 德国静态住宅 · 独享"
+        case "SG": return "🇸🇬 新加坡静态住宅 · 独享"
+        case "CA": return "🇨🇦 加拿大静态住宅 · 独享"
+        case "AU": return "🇦🇺 澳大利亚静态住宅 · 独享"
+        case "TW": return "🇹🇼 台湾静态住宅 · 独享"
+        case "KR": return "🇰🇷 韩国静态住宅 · 独享"
+        case "FR": return "🇫🇷 法国静态住宅 · 独享"
+        case "NL": return "🇳🇱 荷兰静态住宅 · 独享"
+        default: return "🌐 \(countryCode.uppercased()) 静态住宅 · 独享"
+        }
+    }
+
+    static func generateScriptJS(server: String, port: Int, username: String, password: String, countryCode: String = "US") -> String {
         let escServer = jsEscape(server)
         let escUser = jsEscape(username)
         let escPass = jsEscape(password)
+        let exitNodeName = jsEscape(dedicatedNodeName(for: countryCode))
         return """
 /**
  * Generated by AI Hydra Guard (AI 九头蛇守卫)
- * - 独享美国静态住宅链式代理（🤖 AI 组严格仅保留 [静态住宅, REJECT]，绝不直连）
+ * - 独享海外静态住宅链式代理（支持美/日/英/德/新等合规地区；🤖 AI 组严格仅保留 [静态住宅, REJECT]，绝不直连）
  * - 自动订阅 MetaCubeX 官方每日更新的 OpenAI / Anthropic / Google Gemini(含Antigravity) 规则集
  * - 关闭 IPv6 + TUN mixed 栈 + tcp-concurrent + keep-alive + AI QUIC(UDP 443) 快速回落
  */
@@ -944,7 +1135,7 @@ function main(config, profileName) {
   const relayGroupName = "🤖 AI · 前置中继（连IPRoyal）";
 
   const usExit = {
-    "name": "🇺🇸 美国静态住宅 · IPRoyal",
+    "name": "\(exitNodeName)",
     "type": "socks5",
     "server": "\(escServer)",
     "port": \(port),
@@ -1241,6 +1432,95 @@ exec "\(realBin)" "$@"
         return isPortOpen("127.0.0.1", port: clashPort)
             ? .success("Clash Verge Rev 已重载并恢复端口 \(clashPort)")
             : .failure(NSError(domain: "AIHydraGuard", code: 60, userInfo: [NSLocalizedDescriptionKey: "Clash Verge Rev 重载后端口 \(clashPort) 未就绪，请手动查看 Clash 界面"]))
+    }
+
+    /// Detects the live active Clash VPN node name + type via Mihomo runtime `/proxies`
+    /// and runs the exact same multi-source purity/fraud inspection on its current exit IP.
+    static func fetchCurrentVPNNodeReport(clashPort: String) -> Result<VPNNodeSnapshot, Error> {
+        let portAlive = isPortOpen("127.0.0.1", port: clashPort)
+        guard portAlive else {
+            return .failure(NSError(domain: "AIHydraGuard", code: 80, userInfo: [
+                NSLocalizedDescriptionKey: "Clash 代理端口 \(clashPort) 未运行，无法获取当前 VPN 节点"
+            ]))
+        }
+
+        // 1. Read live active node name + protocol from Mihomo /proxies
+        var activeNode = "当前代理出口"
+        var activeType = ""
+        var aiGroupNode = ""
+        if let ctl = findMihomoController() {
+            var args = ["-sS", "--max-time", "3"]
+            let url: String
+            if let sock = ctl.unixSocket {
+                args += ["--unix-socket", sock]
+                url = "http://localhost/proxies"
+            } else if let tcp = ctl.tcpAddress {
+                if let sec = ctl.secret, !sec.isEmpty {
+                    args += ["-H", "Authorization: Bearer \(sec)"]
+                }
+                url = "http://\(tcp)/proxies"
+            } else {
+                url = ""
+            }
+            if !url.isEmpty {
+                args.append(url)
+                let r = run("/usr/bin/curl", args, timeout: 4)
+                if r.code == 0, let data = r.stdout.data(using: .utf8),
+                   let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let proxies = root["proxies"] as? [String: [String: Any]] {
+
+                    func resolveLeaf(_ groupName: String) -> (String, String)? {
+                        guard let grp = proxies[groupName], var cur = grp["now"] as? String, !cur.isEmpty else { return nil }
+                        var visited: Set<String> = [groupName]
+                        while let nextObj = proxies[cur], let nextNow = nextObj["now"] as? String, !nextNow.isEmpty, !visited.contains(nextNow) {
+                            visited.insert(cur)
+                            cur = nextNow
+                        }
+                        let t = (proxies[cur]?["type"] as? String) ?? ""
+                        return (cur, t)
+                    }
+
+                    let preferredGroups = [
+                        "Proxies", "Proxy", "PROXY", "🚀 节点选择", "🔰 节点选择",
+                        "节点选择", "选择节点", "Final", "🐟 漏网之鱼", "GLOBAL"
+                    ]
+                    for g in preferredGroups {
+                        if let resolved = resolveLeaf(g), resolved.0 != "DIRECT" && resolved.0 != "REJECT" {
+                            activeNode = resolved.0
+                            activeType = resolved.1
+                            break
+                        }
+                    }
+                    if let aiRes = resolveLeaf("🤖 AI（GPT / Claude / Gemini）") {
+                        aiGroupNode = aiRes.0
+                    }
+                }
+            }
+        }
+
+        // 2. Discover actual current daily VPN exit IP via Cloudflare trace (fallback: ip-api)
+        var exitIP = traceEndpoint("https://www.cloudflare.com/cdn-cgi/trace", clashPort: clashPort)["ip"] ?? ""
+        if exitIP.isEmpty {
+            let r = run("/usr/bin/curl", ["-sS", "--max-time", "6", "-x", "http://127.0.0.1:\(clashPort)", "http://ip-api.com/json/?fields=query"], timeout: 8)
+            if r.code == 0, let d = r.stdout.data(using: .utf8),
+               let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+               let q = j["query"] as? String {
+                exitIP = q
+            }
+        }
+        guard !exitIP.isEmpty else {
+            return .failure(NSError(domain: "AIHydraGuard", code: 81, userInfo: [
+                NSLocalizedDescriptionKey: "无法探测当前 VPN 出口 IP，请检查 Clash 节点是否连通"
+            ]))
+        }
+
+        // 3. Run the exact same 3-source parallel purity check on this live VPN exit IP
+        switch fetchIPPurityReport(exitIP, clashPort: clashPort) {
+        case .success(let rep):
+            return .success(VPNNodeSnapshot(nodeName: activeNode, nodeType: activeType, aiGroupNode: aiGroupNode, report: rep))
+        case .failure(let err):
+            return .failure(err)
+        }
     }
 
     static func openClashVerge() {

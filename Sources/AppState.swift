@@ -8,6 +8,9 @@ final class AppState: ObservableObject {
     @Published var quickPasteLine: String = ""
     @Published var ipReport: IPPurityReport? = nil
     @Published var isLoadingIP: Bool = false
+    @Published var vpnSnapshot: VPNNodeSnapshot? = nil
+    @Published var isLoadingVPN: Bool = false
+    @Published var ipPanelTab: IPPanelTab = .dedicated
     @Published var ruleOverview: RuleSetOverview? = nil
     @Published var isCheckingRules: Bool = false
     @Published var items: [CheckItem] = []
@@ -72,6 +75,12 @@ final class AppState: ObservableObject {
         }
     }
 
+    enum IPPanelTab: String, CaseIterable, Identifiable {
+        case dedicated = "专属宽带"
+        case currentVPN = "当前 VPN"
+        var id: String { rawValue }
+    }
+
     enum SidebarTab: String, CaseIterable, Identifiable {
         case overview = "当前总览"
         case setup = "首次 / 修改配置"
@@ -101,14 +110,38 @@ final class AppState: ObservableObject {
         let detected = SystemEngine.detectCurrentConfig()
         self.config = detected
         self.backups = SystemEngine.listBackups()
-        self.isSetupConfigured = detected.isISPComplete
-        // Auto-select tab: already configured -> Overview (left); blank machine -> Setup (left)!
-        self.sidebarTab = detected.isISPComplete ? .overview : .setup
+        let scriptTxt = (try? String(contentsOfFile: SystemEngine.scriptJsPath, encoding: .utf8)) ?? ""
+        let hasDeployedGuard = detected.isISPComplete || scriptTxt.contains("AI Hydra Guard") || scriptTxt.contains("🤖 AI（GPT / Claude / Gemini）")
+        self.isSetupConfigured = hasDeployedGuard
+        // Auto-select tabs: already configured -> Overview (left); blank Mac -> Setup (left)
+        self.sidebarTab = hasDeployedGuard ? .overview : .setup
+        // Auto-select IP purity card tab: has dedicated IP -> 专属宽带; otherwise -> 当前 VPN!
+        self.ipPanelTab = detected.isISPComplete ? .dedicated : .currentVPN
         refreshKYCShareStatus()
         runFullScan()
         refreshRuleSetStatus()
+        refreshVPNNodePurity()
         if !detected.server.isEmpty {
             refreshIPPurity()
+        }
+    }
+
+    func refreshVPNNodePurity() {
+        guard !isLoadingVPN else { return }
+        isLoadingVPN = true
+        let cPort = config.clashPort
+        Task.detached {
+            let res = SystemEngine.fetchCurrentVPNNodeReport(clashPort: cPort)
+            await MainActor.run {
+                self.isLoadingVPN = false
+                if case .success(let snap) = res {
+                    self.vpnSnapshot = snap
+                    // If user doesn't have a dedicated IP, auto-align timezone from current VPN exit if still default
+                    if self.config.server.isEmpty && !snap.report.timezone.isEmpty {
+                        self.config.timezone = snap.report.timezone
+                    }
+                }
+            }
         }
     }
 
@@ -184,6 +217,9 @@ final class AppState: ObservableObject {
                 switch res {
                 case .success(let report):
                     self.ipReport = report
+                    if !report.countryCode.isEmpty {
+                        self.config.countryCode = report.countryCode
+                    }
                     if !report.timezone.isEmpty {
                         self.config.timezone = report.timezone
                     }
@@ -270,13 +306,19 @@ final class AppState: ObservableObject {
 
     func applyAll() {
         guard !isApplying && !isScanning else { return }
-        guard config.isISPComplete else {
+        if config.hasPartialISPInput {
             sidebarTab = .setup
-            setBanner(isPlain ? "请先在左侧「填写 / 改专线」填好美国专属宽带的全部信息" : "请先在「首次 / 修改配置」页完整填写静态住宅 IP、SOCKS5 端口、用户名和密码", isError: true)
+            setBanner(isPlain ? "独享 IP 信息只填了一半，请补齐全部字段，或清空后直接用「原有 VPN 模式」一键配好" : "静态住宅代理信息不完整，请补齐 IP/端口/用户名/密码，或清空后使用原有 VPN 模式", isError: true)
             return
         }
         isApplying = true
-        setBanner(isPlain ? "正在先帮你留一份备份，然后自动配好防封保护..." : "正在自动备份原配置并依次部署整套防封链路...", isError: false)
+        let usingDedicated = config.isISPComplete
+        setBanner(
+            isPlain
+                ? (usingDedicated ? "正在先帮你留一份备份，然后自动配好独享专线防封保护..." : "正在先备份原配置，以「原有 VPN 模式」一键开启 Clash 满血 + AI 加固...")
+                : (usingDedicated ? "正在自动备份原配置并部署整套独享静态住宅防封链路..." : "正在自动备份原配置并部署 Clash 满血 + AI 通用加固（原有 VPN 模式）..."),
+            isError: false
+        )
         let cfg = config
         Task.detached {
             var stepsLog: [String] = []
@@ -328,11 +370,13 @@ final class AppState: ObservableObject {
                 self.macHotspotIP = lanIPs.hotspotIP ?? ""
                 self.isApplying = false
                 let fails = scanned.filter { $0.status == .fail }.count
-                self.isSetupConfigured = self.config.isISPComplete
+                self.isSetupConfigured = true
+                self.ipPanelTab = self.config.isISPComplete ? .dedicated : .currentVPN
                 if fails == 0 {
                     self.sidebarTab = .overview
                 }
-                self.refreshIPPurity()
+                if self.config.isISPComplete { self.refreshIPPurity() }
+                self.refreshVPNNodePurity()
                 self.setBanner(
                     self.isPlain
                         ? (fails == 0 ? "一键配置完成：全部项目已就绪，可以放心使用 AI！" : "配置完成，还有 \(fails) 项需要注意，可看右侧提示处理。")
@@ -350,9 +394,9 @@ final class AppState: ObservableObject {
             setBanner(isPlain ? "已帮你打开 Clash Verge，调整完点右上角「再查一遍」即可。" : "已为你打开 Clash Verge Rev，调整后点击「重新全量自检」复核。", isError: false)
             return
         }
-        if action == .applyClashConfig && !config.isISPComplete {
+        if action == .applyClashConfig && config.hasPartialISPInput {
             sidebarTab = .setup
-            setBanner(isPlain ? "请先在左侧「填写 / 改专线」填好美国专属宽带信息，再点一键配好。" : "请先在左侧「首次 / 修改配置」填写你的静态住宅代理信息，再点一键配置。", isError: true)
+            setBanner(isPlain ? "左侧独享 IP 只填了一半，请补齐或清空后再点一键配好。" : "静态住宅代理信息不完整，请补齐或清空后再写入 Clash 配置。", isError: true)
             return
         }
         isApplying = true
@@ -398,7 +442,7 @@ final class AppState: ObservableObject {
                 self.scanTotalCount = scanned.count
                 if let ov = updatedRuleOv { self.ruleOverview = ov }
                 if action == .applyClashConfig, case .success = result {
-                    self.isSetupConfigured = self.config.isISPComplete
+                    self.isSetupConfigured = true
                 }
                 self.backups = bks
                 self.kycShareActive = liveAllowLan

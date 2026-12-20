@@ -333,9 +333,9 @@ struct ContentView: View {
 
         var desiredHeight: CGFloat
         if state.sidebarTab == .overview {
-            desiredHeight = state.isPlain ? 785 : 815
+            desiredHeight = state.isPlain ? 805 : 835
         } else {
-            desiredHeight = 955
+            desiredHeight = 1000
             if state.kycShareActive { desiredHeight += 110 }
             if state.showAdvanced && !state.isPlain { desiredHeight += 120 }
         }
@@ -440,7 +440,7 @@ struct ContentView: View {
                     .overlay(Capsule().strokeBorder(appleGreen.opacity(0.32), lineWidth: 0.65))
                     .help("所有配置检测与写入均 100% 在你的本机完成，绝不上传任何账密、IP 或个人数据到云端")
                 }
-                Text(state.isPlain ? "本地安全体检与一键防封部署，给 GPT / Gemini / Claude 接上专属美国宽带" : "全链路本地安全巡检 · 零云端依赖 · GPT / Gemini / Claude 独享住宅专线")
+                Text(state.isPlain ? "本地安全体检与一键防封部署，支持原有 VPN 与全球合规独享宽带" : "全链路本地安全巡检 · 零云端依赖 · 原有 VPN 满血加固与独享静态住宅")
                     .font(.system(size: 11))
                     .foregroundColor(.white.opacity(0.50))
             }
@@ -509,6 +509,7 @@ struct ContentView: View {
             Button(action: {
                 state.runFullScan()
                 state.refreshRuleSetStatus()
+                state.refreshVPNNodePurity()
                 if !state.config.server.isEmpty { state.refreshIPPurity() }
             }) {
                 HStack(spacing: 5) {
@@ -578,48 +579,43 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Tab 1: Overview (3 Serene Liquid Glass Cards, Zero Scrolling!)
+    // MARK: - Tab 1: Overview (3 Serene Liquid Glass Cards, Always Rich Even Without Dedicated IP!)
     @ViewBuilder
     private var overviewTabContent: some View {
-        if state.config.server.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                Label(state.isPlain ? "还没填入美国专属宽带" : "尚未配置静态住宅代理", systemImage: "exclamationmark.triangle.fill")
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundColor(appleOrange)
-                Text(state.isPlain ? "点下方按钮，把你买到的美国静态住宅专线整行粘贴进去，就能一键自动配好防封环境。" : "切到「首次 / 修改配置」粘贴你购买的静态住宅代理（HOST:PORT:USER:PASS），一键完成防封部署。")
-                    .font(.system(size: 12))
-                    .foregroundColor(.white.opacity(0.68))
-                    .fixedSize(horizontal: false, vertical: true)
-                Button(action: { state.sidebarTab = .setup }) {
-                    Text(state.isPlain ? "去填写专属宽带" : "前往首次配置向导")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 7)
-                        .background(Capsule().fill(appleBlue))
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(16)
-            .liquidGlass(cornerRadius: 16, tint: appleOrange, tintOpacity: 0.06)
-        } else {
-            ipPurityGlassCard
-            aiRulesetGlassCard
-            localSummaryGlassCard
-        }
+        ipPurityGlassCard
+        aiRulesetGlassCard
+        localSummaryGlassCard
     }
 
-    // Card 1: Apple-Style IP Purity Multi-Source Card (Hairline dividers, zero nested clutter!)
+    // Card 1: Unified Multi-Source IP Purity Card (Switch between 专属宽带 & 当前 VPN 节点!)
     private var ipPurityGlassCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            // Header
-            HStack {
-                Text(state.isPlain ? "专属宽带体检" : "IP 纯净度体检")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.65))
+        VStack(alignment: .leading, spacing: 11) {
+            // Header with inline Liquid Glass switcher: 专属宽带 | 当前 VPN
+            HStack(spacing: 8) {
+                LiquidGlassSegmentedControl(
+                    options: AppState.IPPanelTab.allCases,
+                    selection: $state.ipPanelTab,
+                    compact: true,
+                    label: { tab in
+                        if tab == .dedicated {
+                            return state.isPlain ? "专属宽带" : "独享住宅"
+                        }
+                        return state.isPlain ? "当前 VPN" : "当前节点"
+                    }
+                )
+                .frame(width: 176)
+
                 Spacer()
-                Button(action: { state.refreshIPPurity() }) {
-                    if state.isLoadingIP {
+
+                Button(action: {
+                    if state.ipPanelTab == .dedicated {
+                        state.refreshIPPurity()
+                    } else {
+                        state.refreshVPNNodePurity()
+                    }
+                }) {
+                    let loading = (state.ipPanelTab == .dedicated) ? state.isLoadingIP : state.isLoadingVPN
+                    if loading {
                         ProgressView().controlSize(.mini)
                     } else {
                         Image(systemName: "arrow.clockwise")
@@ -628,132 +624,226 @@ struct ContentView: View {
                     }
                 }
                 .buttonStyle(.plain)
-                .disabled(state.isLoadingIP)
-                .help(state.isPlain ? "重新检测这条专线干不干净" : "重新测算多源 IP 纯净度")
+                .disabled(state.ipPanelTab == .dedicated ? state.isLoadingIP : state.isLoadingVPN)
+                .help(state.ipPanelTab == .dedicated ? "重新检测独享专线纯净度" : "重新检测当前 VPN 节点与出口纯净度")
             }
 
-            if let r = state.ipReport {
-                // Hero Grade + Masked IP
-                HStack(alignment: .center, spacing: 14) {
-                    ZStack {
-                        Circle()
-                            .fill(r.gradeColor.opacity(0.14))
-                            .overlay(
-                                Circle().strokeBorder(
-                                    LinearGradient(colors: [r.gradeColor.opacity(0.85), r.gradeColor.opacity(0.25)], startPoint: .top, endPoint: .bottom),
-                                    lineWidth: 2
-                                )
-                            )
-                        VStack(spacing: -1) {
-                            Text(r.grade)
-                                .font(.system(size: 23, weight: .bold, design: .rounded))
-                                .foregroundColor(r.gradeColor)
-                            Text("\(r.purityScore)")
-                                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                                .foregroundColor(.white.opacity(0.75))
-                        }
-                    }
-                    .frame(width: 56, height: 56)
-
-                    VStack(alignment: .leading, spacing: 3) {
+            if state.ipPanelTab == .dedicated {
+                if state.config.server.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 6) {
-                            SpoilerValue(
-                                text: r.ip,
-                                isRevealed: state.isRevealed("hero_ip"),
-                                font: .system(size: 15, weight: .semibold, design: .monospaced),
-                                color: .white,
-                                onTap: { state.toggleReveal("hero_ip") }
-                            )
-                            Button(action: { state.copyText(r.ip, label: state.isPlain ? "专属宽带地址" : "静态住宅 IP") }) {
-                                Image(systemName: "doc.on.doc")
-                                    .font(.system(size: 11))
-                                    .foregroundColor(.white.opacity(0.45))
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(appleCyan)
+                            Text("当前使用原有 VPN 节点（独享 IP 为可选）")
+                                .font(.system(size: 12.2, weight: .semibold))
+                                .foregroundColor(.white.opacity(0.92))
+                        }
+                        Text("不用买独立 IP，本 App 的 Clash 满血、AI 通用加固、Claude 防封和手机 KYC 功能全部可直接用。如需更极致的防降智/防封，可随时可选升级美/日/英/新等合规地区静态住宅 IP。")
+                            .font(.system(size: 11.2))
+                            .foregroundColor(.white.opacity(0.66))
+                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 8) {
+                            Button(action: { state.sidebarTab = .setup }) {
+                                Text("可选升级 · 去填专线")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundColor(.white)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 6)
+                                    .background(Capsule().fill(appleBlue))
                             }
                             .buttonStyle(.plain)
-                            .help(state.isPlain ? "复制地址" : "复制 IP")
+
+                            Button(action: {
+                                withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                                    state.ipPanelTab = .currentVPN
+                                }
+                            }) {
+                                Text("看当前 VPN 体检")
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundColor(.white.opacity(0.88))
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 6)
+                                    .background(.ultraThinMaterial, in: Capsule())
+                                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.7))
+                            }
+                            .buttonStyle(.plain)
                         }
-                        Text(PlainCopy.gradeLabel(r, mode: state.displayMode))
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundColor(r.gradeColor)
-                        Text("\(r.city), \(r.regionName) · \(r.countryCode)")
-                            .font(.system(size: 11))
-                            .foregroundColor(.white.opacity(0.52))
-                            .lineLimit(1)
                     }
-                    Spacer(minLength: 0)
-                }
-
-                // Quiet 3-Column Metrics separated by vertical hairlines (Apple HIG style)
-                HStack(spacing: 0) {
-                    cleanMetricCol(
-                        title: state.isPlain ? "风控打分" : "欺诈评分",
-                        value: r.scamalyticsScore.map { "\($0)" } ?? "--",
-                        unit: "/100",
-                        sub: state.isPlain
-                            ? ((r.scamalyticsScore ?? 0) <= 15 ? "很安全" : "有风险")
-                            : (r.scamalyticsRisk == "low" ? "低风险" : (r.scamalyticsRisk ?? "—")),
-                        good: (r.scamalyticsScore ?? 0) <= 15
-                    )
-                    Rectangle().fill(Color.white.opacity(0.08)).frame(width: 0.75, height: 34)
-                    cleanMetricCol(
-                        title: state.isPlain ? "像代理吗" : "代理风险",
-                        value: r.proxyCheckRisk.map { "\($0)" } ?? "--",
-                        unit: "/100",
-                        sub: state.isPlain
-                            ? (r.proxyCheckProxy ? "像代理" : "很干净")
-                            : (r.proxyCheckProxy ? "标记代理" : "无代理"),
-                        good: !r.proxyCheckProxy && (r.proxyCheckRisk ?? 0) <= 15
-                    )
-                    Rectangle().fill(Color.white.opacity(0.08)).frame(width: 0.75, height: 34)
-                    cleanMetricCol(
-                        title: state.isPlain ? "宽带身份" : "属性核验",
-                        value: r.hosting ? "机房" : (state.isPlain ? "真实宽带" : "原生"),
-                        unit: "",
-                        sub: state.isPlain
-                            ? (r.hosting ? "容易降智" : "非机房")
-                            : (r.ipApiProxy ? "Proxy" : "非机房ISP"),
-                        good: !r.hosting && !r.ipApiProxy
-                    )
-                }
-                .padding(.vertical, 8)
-                .background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-
-                // Plain Mode omits cryptic CIDR / ASN / rDNS / cross-source tech rows!
-                VStack(spacing: 7) {
-                    if state.isPlain {
-                        glassInfoRow("所在位置", "\(r.countryCode == "US" ? "美国" : r.country) · \(r.city)")
-                        hairline
-                        glassInfoRow("电脑对齐时间", PlainCopy.friendlyTimezone(r.timezone))
-                        hairline
-                        glassInfoRow("宽带运营商", r.isp.isEmpty ? "—" : r.isp)
-                        hairline
-                        glassInfoRow("纯净度结论", r.isCleanResidential ? "通过多平台交叉核验，适合主力 AI" : "存在机房或风控特征，建议更换", accent: r.isCleanResidential ? appleGreen.opacity(0.92) : appleOrange)
-                    } else {
-                        glassSpoilerRow("IP 范围 (CIDR)", r.cidrRange.isEmpty ? "—" : r.cidrRange, key: "cidr_range")
-                        hairline
-                        glassInfoRow("时区对齐", r.timezone)
-                        hairline
-                        glassInfoRow("ASN 自治系统", r.asn.isEmpty ? "—" : r.asn)
-                        hairline
-                        glassInfoRow("ISP / 组织", [r.isp, r.org].filter { !$0.isEmpty }.joined(separator: " · "))
-                        hairline
-                        glassInfoRow("同段异常 / rDNS", "\(r.devicesOnIP ?? 0)/\(r.devicesOnSubnet ?? 0) · \(r.rdns.isEmpty ? "无 PTR" : r.rdns)")
-                        hairline
-                        glassInfoRow("多源交叉", "ip-api \(r.ipApiLocation) · ProxyCheck \(r.proxyCheckLocation)", accent: appleGreen.opacity(0.9))
+                    .padding(.vertical, 8)
+                } else if let r = state.ipReport {
+                    renderPurityReportBody(r, revealPrefix: "hero", nodeBanner: nil)
+                } else {
+                    HStack(spacing: 10) {
+                        ProgressView().controlSize(.small)
+                        Text(state.isPlain ? "正在检测你的美国专属宽带干不干净..." : "正在测算多源 IP 纯净度与欺诈评分...")
+                            .font(.system(size: 12))
+                            .foregroundColor(.white.opacity(0.60))
                     }
+                    .padding(.vertical, 20)
                 }
             } else {
-                HStack(spacing: 10) {
-                    ProgressView().controlSize(.small)
-                    Text(state.isPlain ? "正在检测你的美国专属宽带干不干净..." : "正在测算多源 IP 纯净度与欺诈评分...")
-                        .font(.system(size: 12))
-                        .foregroundColor(.white.opacity(0.60))
+                // Current Live VPN Node Purity View (Same rich metrics as Dedicated IP!)
+                if let snap = state.vpnSnapshot {
+                    let badge = snap.nodeType.isEmpty ? snap.nodeName : "\(snap.nodeName) · \(snap.nodeType)"
+                    renderPurityReportBody(snap.report, revealPrefix: "vpn", nodeBanner: badge)
+                } else if state.isLoadingVPN {
+                    HStack(spacing: 10) {
+                        ProgressView().controlSize(.small)
+                        Text(state.isPlain ? "正在检测当前 VPN 节点与出口纯净度..." : "正在读取 Clash 当前节点并测算多源纯净度...")
+                            .font(.system(size: 12))
+                            .foregroundColor(.white.opacity(0.60))
+                    }
+                    .padding(.vertical, 20)
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(state.isPlain ? "尚未检测到运行中的 Clash VPN 节点" : "Clash 端口未就绪，暂无法读取当前 VPN 节点")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(appleOrange)
+                        Text("启动 Clash Verge 并连上任意节点后，点右上角刷新即可查看当前 VPN 节点的纯净度、风控打分和运营商属性。")
+                            .font(.system(size: 11))
+                            .foregroundColor(.white.opacity(0.58))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.vertical, 10)
                 }
-                .padding(.vertical, 20)
             }
         }
-        .padding(16)
-        .liquidGlass(cornerRadius: 18, tint: appleCyan, tintOpacity: 0.035, highlightOpacity: 0.28)
+        .padding(14)
+        .liquidGlass(cornerRadius: 18, tint: state.ipPanelTab == .dedicated ? appleCyan : appleBlue, tintOpacity: 0.035, highlightOpacity: 0.28)
+    }
+
+    @ViewBuilder
+    private func renderPurityReportBody(_ r: IPPurityReport, revealPrefix: String, nodeBanner: String?) -> some View {
+        // Optional Live VPN Node Strip (shown in 当前 VPN tab)
+        if let nodeBanner {
+            HStack(spacing: 6) {
+                Circle().fill(appleCyan).frame(width: 6, height: 6)
+                Text(state.isPlain ? "当前节点" : "活跃节点")
+                    .font(.system(size: 10.2, weight: .medium))
+                    .foregroundColor(.white.opacity(0.52))
+                Text(nodeBanner)
+                    .font(.system(size: 10.8, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.92))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+
+        // Hero Grade + Masked IP
+        HStack(alignment: .center, spacing: 13) {
+            ZStack {
+                Circle()
+                    .fill(r.gradeColor.opacity(0.14))
+                    .overlay(
+                        Circle().strokeBorder(
+                            LinearGradient(colors: [r.gradeColor.opacity(0.85), r.gradeColor.opacity(0.25)], startPoint: .top, endPoint: .bottom),
+                            lineWidth: 2
+                        )
+                    )
+                VStack(spacing: -1) {
+                    Text(r.grade)
+                        .font(.system(size: 22, weight: .bold, design: .rounded))
+                        .foregroundColor(r.gradeColor)
+                    Text("\(r.purityScore)")
+                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                        .foregroundColor(.white.opacity(0.75))
+                }
+            }
+            .frame(width: 54, height: 54)
+
+            VStack(alignment: .leading, spacing: 2.5) {
+                HStack(spacing: 6) {
+                    SpoilerValue(
+                        text: r.ip,
+                        isRevealed: state.isRevealed("\(revealPrefix)_ip"),
+                        font: .system(size: 14.5, weight: .semibold, design: .monospaced),
+                        color: .white,
+                        onTap: { state.toggleReveal("\(revealPrefix)_ip") }
+                    )
+                    Button(action: { state.copyText(r.ip, label: revealPrefix == "vpn" ? "当前 VPN 出口 IP" : (state.isPlain ? "专属宽带地址" : "静态住宅 IP")) }) {
+                        Image(systemName: "doc.on.doc")
+                            .font(.system(size: 11))
+                            .foregroundColor(.white.opacity(0.45))
+                    }
+                    .buttonStyle(.plain)
+                    .help(state.isPlain ? "复制地址" : "复制 IP")
+                }
+                Text(PlainCopy.gradeLabel(r, mode: state.displayMode))
+                    .font(.system(size: 11.8, weight: .medium))
+                    .foregroundColor(r.gradeColor)
+                    .lineLimit(1)
+                Text("\(r.city), \(r.regionName) · \(r.countryCode)")
+                    .font(.system(size: 10.8))
+                    .foregroundColor(.white.opacity(0.52))
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+
+        // Quiet 3-Column Metrics separated by vertical hairlines
+        HStack(spacing: 0) {
+            cleanMetricCol(
+                title: state.isPlain ? "风控打分" : "欺诈评分",
+                value: r.scamalyticsScore.map { "\($0)" } ?? "--",
+                unit: "/100",
+                sub: state.isPlain
+                    ? ((r.scamalyticsScore ?? 0) <= 15 ? "很安全" : "有风险")
+                    : (r.scamalyticsRisk == "low" ? "低风险" : (r.scamalyticsRisk ?? "—")),
+                good: (r.scamalyticsScore ?? 0) <= 15
+            )
+            Rectangle().fill(Color.white.opacity(0.08)).frame(width: 0.75, height: 34)
+            cleanMetricCol(
+                title: state.isPlain ? "像代理吗" : "代理风险",
+                value: r.proxyCheckRisk.map { "\($0)" } ?? "--",
+                unit: "/100",
+                sub: state.isPlain
+                    ? (r.proxyCheckProxy ? "像代理" : "很干净")
+                    : (r.proxyCheckProxy ? "标记代理" : "无代理"),
+                good: !r.proxyCheckProxy && (r.proxyCheckRisk ?? 0) <= 15
+            )
+            Rectangle().fill(Color.white.opacity(0.08)).frame(width: 0.75, height: 34)
+            cleanMetricCol(
+                title: state.isPlain ? "宽带身份" : "属性核验",
+                value: r.hosting ? "机房" : (r.ipApiProxy ? (state.isPlain ? "公共代理" : "Proxy") : (state.isPlain ? "真实宽带" : "原生")),
+                unit: "",
+                sub: state.isPlain
+                    ? (r.hosting ? "容易降智" : (r.ipApiProxy ? "标记代理" : "非机房"))
+                    : (r.ipApiProxy ? "Proxy" : (r.hosting ? "Hosting" : "非机房ISP")),
+                good: !r.hosting && !r.ipApiProxy
+            )
+        }
+        .padding(.vertical, 7)
+        .background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+
+        // Plain Mode omits cryptic CIDR / ASN / rDNS / cross-source tech rows
+        VStack(spacing: 6.5) {
+            if state.isPlain {
+                glassInfoRow("所在位置", "\(PlainCopy.friendlyCountry(r.countryCode, fallback: r.country)) · \(r.city)")
+                hairline
+                glassInfoRow("电脑对齐时间", PlainCopy.friendlyTimezone(r.timezone))
+                hairline
+                glassInfoRow("宽带运营商", r.isp.isEmpty ? "—" : r.isp)
+                hairline
+                glassInfoRow("纯净度结论", r.isCleanResidential ? "通过多平台交叉核验，适合主力 AI" : "存在机房或代理特征，Claude 建议配独享宽带", accent: r.isCleanResidential ? appleGreen.opacity(0.92) : appleOrange)
+            } else {
+                glassSpoilerRow("IP 范围 (CIDR)", r.cidrRange.isEmpty ? "—" : r.cidrRange, key: "\(revealPrefix)_cidr")
+                hairline
+                glassInfoRow("时区对齐", r.timezone)
+                hairline
+                glassInfoRow("ASN 自治系统", r.asn.isEmpty ? "—" : r.asn)
+                hairline
+                glassInfoRow("ISP / 组织", [r.isp, r.org].filter { !$0.isEmpty }.joined(separator: " · "))
+                hairline
+                glassInfoRow("同段异常 / rDNS", "\(r.devicesOnIP ?? 0)/\(r.devicesOnSubnet ?? 0) · \(r.rdns.isEmpty ? "无 PTR" : r.rdns)")
+                hairline
+                glassInfoRow("多源交叉", "ip-api \(r.ipApiLocation) · ProxyCheck \(r.proxyCheckLocation)", accent: appleGreen.opacity(0.9))
+            }
+        }
     }
 
     // Card 2: MetaCubeX AI Ruleset Freshness Card (Unified Liquid Glass)
@@ -852,17 +942,39 @@ struct ContentView: View {
             }
 
             let safeClaudePath = state.config.realClaudePath.replacingOccurrences(of: SystemEngine.homeDir, with: "~")
+            let vpnLine: String = {
+                if let snap = state.vpnSnapshot {
+                    return "\(snap.nodeName)（\(snap.report.grade)级 · \(snap.report.purityScore)分）"
+                }
+                return state.isLoadingVPN ? "检测中..." : "未检测到活跃节点"
+            }()
             VStack(spacing: 6) {
                 if state.isPlain {
-                    glassInfoRow("专线通道", "已加密接通（稳定防断线）", accent: appleGreen.opacity(0.9))
+                    Button(action: {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                            state.ipPanelTab = .currentVPN
+                        }
+                    }) {
+                        glassInfoRow("当前 VPN 节点", vpnLine, accent: state.vpnSnapshot?.report.gradeColor ?? .white.opacity(0.75))
+                    }
+                    .buttonStyle(.plain)
+                    .help("点击查看当前 VPN 节点的完整纯净度体检")
+                    hairline
+                    let regionName = PlainCopy.friendlyCountry(state.ipReport?.countryCode ?? state.config.countryCode, fallback: "海外")
+                    glassInfoRow("AI 专线模式", state.config.isISPComplete ? "独享\(regionName)静态住宅（已加密）" : "原有 VPN 节点（可选升级独享）", accent: state.config.isISPComplete ? appleGreen.opacity(0.9) : appleCyan)
                     hairline
                     glassInfoRow("当前网络", "\(state.config.activeNetworkService)（防定位泄露已开启）")
-                    hairline
-                    glassInfoRow("断网保护", "专线异常自动拦截，绝不乱串线")
                 } else {
-                    glassInfoRow("出口协议", "SOCKS5 :\(state.config.port)  →  Clash :\(state.config.clashPort)")
+                    Button(action: {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                            state.ipPanelTab = .currentVPN
+                        }
+                    }) {
+                        glassInfoRow("当前 VPN", vpnLine, accent: state.vpnSnapshot?.report.gradeColor ?? .white.opacity(0.75))
+                    }
+                    .buttonStyle(.plain)
                     hairline
-                    glassInfoRow("活跃网卡", "\(state.config.activeNetworkService)（IPv6 已禁）")
+                    glassInfoRow("AI 出口", state.config.isISPComplete ? "SOCKS5 :\(state.config.port)  →  Clash :\(state.config.clashPort)" : "原有 VPN 节点 → Clash :\(state.config.clashPort)")
                     hairline
                     glassInfoRow("Claude CLI", safeClaudePath)
                 }
@@ -875,17 +987,60 @@ struct ContentView: View {
     // MARK: - Tab 2: 4-Step End-to-End Closed Loop (Buy IP -> Auto Config -> Claude Web/CLI -> Phone KYC Share)
     @ViewBuilder
     private var setupTabContent: some View {
-        // STEP 1: Buy Static Residential IP (IPRoyal Invite + 4-step order path)
+        // STEP 1: Live Current VPN Risk Diagnosis + Optional Static Residential IP Upgrade (Global Regions)
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 6) {
                 stepBadge("1", color: appleCyan)
-                Text(state.isPlain ? "买美国专属宽带（IPRoyal）" : "获取美国静态住宅 IP（IPRoyal）")
+                Text(state.isPlain ? "买独享静态住宅（可选升级）" : "独享静态住宅 IP（美/日/英/新 · 可选）")
                     .font(.system(size: 12.2, weight: .semibold))
                     .foregroundColor(.white.opacity(0.92))
                 Spacer()
                 Text("约 $4/月")
                     .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                     .foregroundColor(appleGreen.opacity(0.92))
+            }
+
+            // Live VPN Node Risk Guidance Strip (visually guides user based on their REAL current VPN score!)
+            if let snap = state.vpnSnapshot {
+                let r = snap.report
+                let isClean = r.isCleanResidential && r.purityScore >= 80
+                let riskReason = r.hosting ? "机房属性" : (r.ipApiProxy || r.proxyCheckProxy ? "公共代理特征" : "风控偏高")
+                HStack(alignment: .center, spacing: 7) {
+                    Image(systemName: isClean ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(isClean ? appleGreen : appleOrange)
+                    Text(isClean
+                         ? "当前 VPN（\(snap.nodeName)）\(r.grade)级 · \(r.purityScore)分较干净，可直接跳第 2 步一键配好"
+                         : "当前 VPN（\(snap.nodeName)）仅 \(r.grade)级 · \(r.purityScore)分（\(riskReason)），易降智/封号，建议升级独享")
+                        .font(.system(size: 10.3, weight: .medium))
+                        .foregroundColor(isClean ? appleGreen.opacity(0.95) : Color(red: 1.0, green: 0.84, blue: 0.56))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    Button("详情") {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                            state.ipPanelTab = .currentVPN
+                            state.sidebarTab = .overview
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(appleCyan)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2.5)
+                    .background(Color.white.opacity(0.08), in: Capsule())
+                }
+                .padding(.horizontal, 8.5)
+                .padding(.vertical, 6)
+                .background((isClean ? appleGreen : appleOrange).opacity(0.10), in: RoundedRectangle(cornerRadius: 8.5, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8.5, style: .continuous).strokeBorder((isClean ? appleGreen : appleOrange).opacity(0.28), lineWidth: 0.7))
+            } else if state.isLoadingVPN {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text("正在评估当前 VPN 节点风控，帮你判断是否需要独享 IP...")
+                        .font(.system(size: 10.3))
+                        .foregroundColor(.white.opacity(0.58))
+                }
+                .padding(.vertical, 2)
             }
 
             HStack(spacing: 6) {
@@ -927,7 +1082,7 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("① 左侧点「代理 → ISP」→「创建新的订单」")
                 Text("② 选「专属代理」+「30 Days+」，数量改回「1 代理服务器」（默认勾 5 个）")
-                Text("③ 点「添加国家」选「美国 (US)」下单付款")
+                Text("③ 点「添加国家」选合规地区（推荐美国 / 日本 / 英国 / 新加坡）下单")
                 Text("④ 回「ISP」协议改「SOCKS5」（端口变 12324），点「复制代理」粘到第 2 步")
             }
             .font(.system(size: 10.2))
@@ -967,7 +1122,7 @@ struct ContentView: View {
                     .disabled(state.quickPasteLine.trimmingCharacters(in: .whitespaces).isEmpty)
             }
 
-            labeledField(state.isPlain ? "专属美国地址 (IP)" : "静态住宅 IP") {
+            labeledField(state.isPlain ? "独享静态 IP（可选）" : "静态住宅 IP（支持多国）") {
                 HStack(spacing: 6) {
                     if state.privacyMode && !state.isRevealed("setup_ip") && !state.config.server.isEmpty {
                         SpoilerValue(
@@ -1096,8 +1251,10 @@ struct ContentView: View {
                     }
                     Text(state.isApplying
                          ? (state.isPlain ? "正在自动配置并检查..." : "正在部署配置并自检...")
-                         : (state.isPlain ? "一键配好并帮我检查" : "一键应用全部配置并自检"))
-                        .font(.system(size: 12.5, weight: .semibold))
+                         : (state.config.isISPComplete
+                            ? (state.isPlain ? "一键配好并帮我检查（含独享宽带）" : "一键应用全部配置并自检")
+                            : (state.isPlain ? "一键配好（Clash 满血 + AI 加固）" : "一键应用配置（原有 VPN 模式）")))
+                        .font(.system(size: 12.2, weight: .semibold))
                 }
                 .foregroundColor(.white)
                 .frame(maxWidth: .infinity)
@@ -1108,10 +1265,10 @@ struct ContentView: View {
                 )
             }
             .buttonStyle(.plain)
-            .disabled(state.isApplying || !state.config.isISPComplete || state.config.port.trimmingCharacters(in: .whitespaces) == "12323")
-            .opacity((state.isApplying || !state.config.isISPComplete || state.config.port.trimmingCharacters(in: .whitespaces) == "12323") ? 0.45 : 1)
+            .disabled(state.isApplying || state.config.hasPartialISPInput || (state.config.isISPComplete && state.config.port.trimmingCharacters(in: .whitespaces) == "12323"))
+            .opacity((state.isApplying || state.config.hasPartialISPInput || (state.config.isISPComplete && state.config.port.trimmingCharacters(in: .whitespaces) == "12323")) ? 0.45 : 1)
 
-            Text(state.isPlain ? "先打开 Clash Verge 并导入普通节点；写入前会自动备份，随时可撤销。" : "写入前自动备份至 ~/.ai-hydra-guard-backups/，随时可还原。")
+            Text(state.isPlain ? "独享 IP 可留空：直接点上方按钮即可开启全部满血与防封功能；写前会自动备份。" : "独享 IP 可留空（直接以原有 VPN 模式加固）；写入前自动备份至 ~/.ai-hydra-guard-backups/。")
                 .font(.system(size: 10))
                 .foregroundColor(.white.opacity(0.45))
         }
@@ -1541,7 +1698,7 @@ struct ContentView: View {
                 .lineLimit(1)
             Spacer()
 
-            Text("v2.4")
+            Text("v2.5")
                 .font(.system(size: 10.5, design: .monospaced))
                 .foregroundColor(.white.opacity(0.38))
 
