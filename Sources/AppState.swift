@@ -21,7 +21,14 @@ final class AppState: ObservableObject {
     @Published var backups: [String] = []
     @Published var filterMode: FilterMode = .all
     @Published var sidebarTab: SidebarTab = .overview
+    @Published var isSetupConfigured: Bool = false
     @Published var displayMode: DisplayMode = .plain
+
+    /// On unconfigured Macs, put "填写 / 改专线" on the left as the primary starting tab;
+    /// once configured, put "安全状态" on the left.
+    var orderedSidebarTabs: [SidebarTab] {
+        isSetupConfigured ? [.overview, .setup] : [.setup, .overview]
+    }
     @Published var privacyMode: Bool = true
     @Published var revealedKeys: Set<String> = []
     @Published var showPassword: Bool = false
@@ -90,7 +97,8 @@ final class AppState: ObservableObject {
         let detected = SystemEngine.detectCurrentConfig()
         self.config = detected
         self.backups = SystemEngine.listBackups()
-        // Auto-select tab: already configured -> Overview; blank machine -> First-time Setup!
+        self.isSetupConfigured = detected.isISPComplete
+        // Auto-select tab: already configured -> Overview (left); blank machine -> Setup (left)!
         self.sidebarTab = detected.isISPComplete ? .overview : .setup
         runFullScan()
         refreshRuleSetStatus()
@@ -305,6 +313,7 @@ final class AppState: ObservableObject {
                 self.backups = bks
                 self.isApplying = false
                 let fails = scanned.filter { $0.status == .fail }.count
+                self.isSetupConfigured = self.config.isISPComplete
                 if fails == 0 {
                     self.sidebarTab = .overview
                 }
@@ -371,6 +380,9 @@ final class AppState: ObservableObject {
                 self.scanCompletedCount = scanned.count
                 self.scanTotalCount = scanned.count
                 if let ov = updatedRuleOv { self.ruleOverview = ov }
+                if action == .applyClashConfig, case .success = result {
+                    self.isSetupConfigured = self.config.isISPComplete
+                }
                 self.backups = bks
                 self.isApplying = false
                 switch result {
@@ -394,6 +406,8 @@ final class AppState: ObservableObject {
             let ruleOv = SystemEngine.checkMetaCubeXRemote(clashPort: detected.clashPort)
             await MainActor.run {
                 self.config = detected
+                self.isSetupConfigured = detected.isISPComplete
+                self.sidebarTab = detected.isISPComplete ? .overview : .setup
                 self.items = scanned
                 self.scanCompletedCount = scanned.count
                 self.scanTotalCount = scanned.count

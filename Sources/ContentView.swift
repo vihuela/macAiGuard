@@ -478,9 +478,9 @@ struct ContentView: View {
     // MARK: - Left Liquid Glass Inspector
     private var leftGlassInspector: some View {
         VStack(spacing: 12) {
-            // Apple Liquid Glass Capsule Switcher
+            // Apple Liquid Glass Capsule Switcher (blank Mac puts Setup on the left; configured Mac puts Overview on the left)
             LiquidGlassSegmentedControl(
-                options: AppState.SidebarTab.allCases,
+                options: state.orderedSidebarTabs,
                 selection: $state.sidebarTab,
                 label: { tab in
                     if state.isPlain {
@@ -1341,7 +1341,7 @@ struct ContentView: View {
                 .lineLimit(1)
             Spacer()
 
-            Text("v2.3.1")
+            Text("v2.3.2")
                 .font(.system(size: 10.5, design: .monospaced))
                 .foregroundColor(.white.opacity(0.38))
 
