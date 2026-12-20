@@ -298,10 +298,71 @@ struct ContentView: View {
             }
         }
         .preferredColorScheme(.dark)
-        .frame(minWidth: 1180, minHeight: 770)
+        .frame(minWidth: 1180, minHeight: 740)
         .onAppear {
             state.bootstrap()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+                adjustWindowHeight(animated: false, centerOnScreen: true)
+            }
         }
+        .onChange(of: state.sidebarTab) { _ in
+            adjustWindowHeight(animated: true, centerOnScreen: false)
+        }
+        .onChange(of: state.displayMode) { _ in
+            adjustWindowHeight(animated: true, centerOnScreen: false)
+        }
+        .onChange(of: state.kycShareActive) { _ in
+            if state.sidebarTab == .setup {
+                adjustWindowHeight(animated: true, centerOnScreen: false)
+            }
+        }
+        .onChange(of: state.showAdvanced) { _ in
+            if state.sidebarTab == .setup {
+                adjustWindowHeight(animated: true, centerOnScreen: false)
+            }
+        }
+    }
+
+    /// Automatically fits window height to show all content cleanly per tab, clamped safely within screen visibleFrame.
+    private func adjustWindowHeight(animated: Bool, centerOnScreen: Bool) {
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.level == .normal && $0.frame.width > 600 })
+            ?? NSApp.windows.first(where: { $0.level == .normal && $0.frame.width > 600 }) else { return }
+
+        let screen = window.screen ?? NSScreen.main
+        let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 40, width: 1440, height: 900)
+
+        var desiredHeight: CGFloat
+        if state.sidebarTab == .overview {
+            desiredHeight = state.isPlain ? 785 : 815
+        } else {
+            desiredHeight = 955
+            if state.kycShareActive { desiredHeight += 110 }
+            if state.showAdvanced && !state.isPlain { desiredHeight += 120 }
+        }
+
+        let maxAllowed = max(740, visible.height - 16)
+        let targetH = min(desiredHeight, maxAllowed)
+        let targetW = max(window.frame.width, 1240)
+
+        var newFrame = window.frame
+        newFrame.size.width = min(targetW, visible.width - 24)
+        newFrame.size.height = targetH
+
+        if centerOnScreen {
+            newFrame.origin.x = visible.midX - newFrame.size.width / 2
+            newFrame.origin.y = visible.midY - newFrame.size.height / 2
+        } else {
+            // Keep top edge anchored like native macOS System Settings; nudge up only if bottom would clip
+            newFrame.origin.y = window.frame.maxY - targetH
+            if newFrame.origin.y < visible.minY + 8 {
+                newFrame.origin.y = visible.minY + 8
+            }
+            if newFrame.maxY > visible.maxY - 8 {
+                newFrame.origin.y = visible.maxY - 8 - targetH
+            }
+        }
+
+        window.setFrame(newFrame, display: true, animate: animated)
     }
 
     // Subtle luminous Apple Liquid Glass backdrop so desktop wallpaper & ambient light refract softly
@@ -356,7 +417,7 @@ struct ContentView: View {
             }
             .frame(width: 34, height: 34)
 
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 7) {
                     Text("AI Hydra Guard")
                         .font(.system(size: 15.5, weight: .semibold))
@@ -364,10 +425,24 @@ struct ContentView: View {
                     Text("AI 九头蛇守卫")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundColor(.white.opacity(0.55))
+
+                    // Pure-Local & Zero-Upload Trust Badge
+                    HStack(spacing: 3.5) {
+                        Image(systemName: "lock.shield.fill")
+                            .font(.system(size: 9.5, weight: .semibold))
+                        Text(state.isPlain ? "纯本地检测 · 零上传 · 账密不出机" : "100% 本地闭环 · 零遥测 · 开源可审")
+                            .font(.system(size: 10, weight: .medium))
+                    }
+                    .foregroundColor(appleGreen.opacity(0.95))
+                    .padding(.horizontal, 7.5)
+                    .padding(.vertical, 2.5)
+                    .background(appleGreen.opacity(0.11), in: Capsule())
+                    .overlay(Capsule().strokeBorder(appleGreen.opacity(0.32), lineWidth: 0.65))
+                    .help("所有配置检测与写入均 100% 在你的本机完成，绝不上传任何账密、IP 或个人数据到云端")
                 }
-                Text(state.isPlain ? "给 GPT / Gemini / Claude 接上专属美国宽带，防降智、防封号" : "GPT · Gemini · Claude 独享住宅专线与防封巡检")
+                Text(state.isPlain ? "本地安全体检与一键防封部署，给 GPT / Gemini / Claude 接上专属美国宽带" : "全链路本地安全巡检 · 零云端依赖 · GPT / Gemini / Claude 独享住宅专线")
                     .font(.system(size: 11))
-                    .foregroundColor(.white.opacity(0.48))
+                    .foregroundColor(.white.opacity(0.50))
             }
 
             Spacer()
@@ -491,7 +566,7 @@ struct ContentView: View {
             )
 
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: state.sidebarTab == .setup ? 8 : 11) {
                     if state.sidebarTab == .overview {
                         overviewTabContent
                     } else {
@@ -797,18 +872,16 @@ struct ContentView: View {
         .liquidGlass(cornerRadius: 16, tint: .white, tintOpacity: 0.03, highlightOpacity: 0.20)
     }
 
-    // MARK: - Tab 2: Setup / Edit Config (Clean Apple Forms)
+    // MARK: - Tab 2: 4-Step End-to-End Closed Loop (Buy IP -> Auto Config -> Claude Web/CLI -> Phone KYC Share)
     @ViewBuilder
     private var setupTabContent: some View {
-        // Card 0 (Top of Setup Tab): IPRoyal Invite Link & Concise 4-Step Purchase Guide
-        VStack(alignment: .leading, spacing: 9) {
+        // STEP 1: Buy Static Residential IP (IPRoyal Invite + 4-step order path)
+        VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 6) {
-                Image(systemName: "cart.fill")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundColor(appleCyan)
-                Text(state.isPlain ? "还没买专属宽带？去 IPRoyal 购买" : "获取美国静态住宅 IP（IPRoyal）")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.90))
+                stepBadge("1", color: appleCyan)
+                Text(state.isPlain ? "买美国专属宽带（IPRoyal）" : "获取美国静态住宅 IP（IPRoyal）")
+                    .font(.system(size: 12.2, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.92))
                 Spacer()
                 Text("约 $4/月")
                     .font(.system(size: 10.5, weight: .medium, design: .monospaced))
@@ -819,19 +892,19 @@ struct ContentView: View {
                 Button(action: { state.openURL(iproyalInviteURL) }) {
                     HStack(spacing: 5) {
                         Text(state.isPlain ? "前往 IPRoyal 购买（邀请链接）" : "打开 IPRoyal 邀请通道")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.system(size: 11.8, weight: .semibold))
                         Image(systemName: "arrow.up.right")
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.system(size: 9.8, weight: .bold))
                     }
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6.5)
+                    .padding(.vertical, 5.5)
                     .background(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        RoundedRectangle(cornerRadius: 8.5, style: .continuous)
                             .fill(LinearGradient(colors: [appleBlue, appleCyan.opacity(0.85)], startPoint: .leading, endPoint: .trailing))
                     )
                     .overlay(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        RoundedRectangle(cornerRadius: 8.5, style: .continuous)
                             .strokeBorder(Color.white.opacity(0.28), lineWidth: 0.75)
                     )
                 }
@@ -840,64 +913,58 @@ struct ContentView: View {
 
                 Button(action: { state.copyText(iproyalInviteURL, label: "IPRoyal 邀请链接") }) {
                     Image(systemName: "doc.on.doc")
-                        .font(.system(size: 11.5, weight: .medium))
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundColor(.white.opacity(0.82))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 7)
-                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.white.opacity(0.18), lineWidth: 0.75))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5.5)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8.5, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 8.5, style: .continuous).strokeBorder(Color.white.opacity(0.18), lineWidth: 0.75))
                 }
                 .buttonStyle(.plain)
                 .help("复制邀请链接：\(iproyalInviteURL)")
             }
 
-            VStack(alignment: .leading, spacing: 3.5) {
-                Text("1. 注册登录后，左侧点「代理 → ISP」→「创建新的订单」")
-                Text("2. 选「专属代理」+「30 Days+」，数量改回「1 代理服务器」（默认勾 5 个）")
-                Text("3. 点「添加国家」选「美国 (US)」下单付款")
-                Text("4. 回到「ISP」把协议改为「SOCKS5」（端口变 12324），点「复制代理」粘到下方")
+            VStack(alignment: .leading, spacing: 2) {
+                Text("① 左侧点「代理 → ISP」→「创建新的订单」")
+                Text("② 选「专属代理」+「30 Days+」，数量改回「1 代理服务器」（默认勾 5 个）")
+                Text("③ 点「添加国家」选「美国 (US)」下单付款")
+                Text("④ 回「ISP」协议改「SOCKS5」（端口变 12324），点「复制代理」粘到第 2 步")
             }
-            .font(.system(size: 10.6))
+            .font(.system(size: 10.2))
             .foregroundColor(.white.opacity(0.68))
             .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(14)
-        .liquidGlass(cornerRadius: 16, tint: appleCyan, tintOpacity: 0.05, highlightOpacity: 0.30)
+        .padding(11)
+        .liquidGlass(cornerRadius: 15, tint: appleCyan, tintOpacity: 0.05, highlightOpacity: 0.30)
 
-        VStack(alignment: .leading, spacing: 8) {
-            Text(state.isPlain ? "一整行快速填入" : "快捷粘贴解析")
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundColor(.white.opacity(0.70))
-
+        // STEP 2: Paste Proxy Info & One-Click Configure Entire Stack
+        VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 6) {
-                TextField(state.isPlain ? "把买到的那串专线信息直接粘这里" : "粘贴 HOST:PORT:USER:PASS", text: $state.quickPasteLine)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 12, design: .monospaced))
-                Button(state.isPlain ? "自动填" : "解析") { state.parseQuickPaste() }
-                    .buttonStyle(.bordered)
-                    .disabled(state.quickPasteLine.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-            Text(state.isPlain ? "买好美国静态住宅专线后整行粘进来就行，端口填错会自动帮你改对。" : "支持一键拆解；误粘 12323(HTTP) 自动校正为 12324(SOCKS5)。")
-                .font(.system(size: 11))
-                .foregroundColor(.white.opacity(0.48))
-        }
-        .padding(14)
-        .liquidGlass(cornerRadius: 16)
-
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(state.isPlain ? "美国专属宽带信息" : "静态住宅代理参数")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.70))
+                stepBadge("2", color: appleBlue)
+                Text(state.isPlain ? "填入专线并一键配好本机" : "填写静态住宅并一键部署")
+                    .font(.system(size: 12.2, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.92))
                 Spacer()
                 if state.config.isISPComplete {
                     HStack(spacing: 4) {
                         Circle().fill(appleGreen).frame(width: 6, height: 6)
                         Text("已就绪")
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.system(size: 10.8, weight: .medium))
                             .foregroundColor(appleGreen)
                     }
                 }
+            }
+
+            // Quick one-line paste bar integrated cleanly inside Step 2
+            HStack(spacing: 6) {
+                TextField(state.isPlain ? "把买到的那串专线整行粘这里" : "粘贴 HOST:PORT:USER:PASS", text: $state.quickPasteLine)
+                    .textFieldStyle(.roundedBorder)
+                    .controlSize(.small)
+                    .font(.system(size: 11.5, design: .monospaced))
+                Button(state.isPlain ? "自动填" : "解析") { state.parseQuickPaste() }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(state.quickPasteLine.trimmingCharacters(in: .whitespaces).isEmpty)
             }
 
             labeledField(state.isPlain ? "专属美国地址 (IP)" : "静态住宅 IP") {
@@ -906,17 +973,18 @@ struct ContentView: View {
                         SpoilerValue(
                             text: state.config.server,
                             isRevealed: false,
-                            font: .system(size: 12.5, design: .monospaced),
+                            font: .system(size: 12, design: .monospaced),
                             onTap: { state.toggleReveal("setup_ip") }
                         )
                         .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
+                        .padding(.vertical, 3.5)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
                     } else {
                         TextField("例如 203.0.113.10", text: $state.config.server)
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(size: 12.5, design: .monospaced))
+                            .controlSize(.small)
+                            .font(.system(size: 12, design: .monospaced))
                     }
                     Button(state.isPlain ? "测干净度" : "测纯净度") { state.refreshIPPurity() }
                         .buttonStyle(.bordered)
@@ -928,83 +996,94 @@ struct ContentView: View {
                 labeledField(state.isPlain ? "连接端口" : "SOCKS5 端口") {
                     TextField("12324", text: $state.config.port)
                         .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 12.5, design: .monospaced))
+                        .controlSize(.small)
+                        .font(.system(size: 12, design: .monospaced))
                 }
-                .frame(width: 102)
+                .frame(width: 92)
 
                 labeledField(state.isPlain ? "所在时区（自动填）" : "时区（自动对齐）") {
                     TextField("America/Los_Angeles", text: $state.config.timezone)
                         .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 12, design: .monospaced))
+                        .controlSize(.small)
+                        .font(.system(size: 11.5, design: .monospaced))
                 }
             }
 
             if state.config.port.trimmingCharacters(in: .whitespaces) == "12323" {
                 Text(state.isPlain ? "⚠️ 提醒：12323 端口连 Claude/Gemini 会频繁断线，请改成 12324" : "⚠️ 警告：IPRoyal 12323(HTTP) 连 Claude/Gemini 会中断，请改为 12324(SOCKS5)")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: 10.5, weight: .medium))
                     .foregroundColor(appleRed)
             }
 
-            labeledField(state.isPlain ? "专线账号" : "代理用户名") {
-                if state.privacyMode && !state.isRevealed("setup_user") && !state.config.username.isEmpty {
-                    SpoilerValue(
-                        text: state.config.username,
-                        isRevealed: false,
-                        font: .system(size: 12.5, design: .monospaced),
-                        onTap: { state.toggleReveal("setup_user") }
-                    )
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
-                } else {
-                    TextField(state.isPlain ? "输入专线账号" : "输入代理用户名", text: $state.config.username)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 12.5, design: .monospaced))
-                }
-            }
-
-            labeledField(state.isPlain ? "专线密码" : "代理密码") {
-                HStack(spacing: 6) {
-                    if state.showPassword {
-                        TextField(state.isPlain ? "输入专线密码" : "输入代理密码", text: $state.config.password)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(size: 12.5, design: .monospaced))
+            HStack(spacing: 8) {
+                labeledField(state.isPlain ? "专线账号" : "代理用户名") {
+                    if state.privacyMode && !state.isRevealed("setup_user") && !state.config.username.isEmpty {
+                        SpoilerValue(
+                            text: state.config.username,
+                            isRevealed: false,
+                            font: .system(size: 11.5, design: .monospaced),
+                            onTap: { state.toggleReveal("setup_user") }
+                        )
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3.5)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
                     } else {
-                        SecureField(state.isPlain ? "输入专线密码" : "输入代理密码", text: $state.config.password)
+                        TextField(state.isPlain ? "专线账号" : "用户名", text: $state.config.username)
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(size: 12.5, design: .monospaced))
+                            .controlSize(.small)
+                            .font(.system(size: 11.5, design: .monospaced))
                     }
-                    Button(action: { state.showPassword.toggle() }) {
-                        Image(systemName: state.showPassword ? "eye.slash" : "eye")
-                            .foregroundColor(.white.opacity(0.55))
+                }
+
+                labeledField(state.isPlain ? "专线密码" : "代理密码") {
+                    HStack(spacing: 4) {
+                        if state.showPassword {
+                            TextField(state.isPlain ? "专线密码" : "密码", text: $state.config.password)
+                                .textFieldStyle(.roundedBorder)
+                                .controlSize(.small)
+                                .font(.system(size: 11.5, design: .monospaced))
+                        } else {
+                            SecureField(state.isPlain ? "专线密码" : "密码", text: $state.config.password)
+                                .textFieldStyle(.roundedBorder)
+                                .controlSize(.small)
+                                .font(.system(size: 11.5, design: .monospaced))
+                        }
+                        Button(action: { state.showPassword.toggle() }) {
+                            Image(systemName: state.showPassword ? "eye.slash" : "eye")
+                                .font(.system(size: 11))
+                                .foregroundColor(.white.opacity(0.55))
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
             }
 
             if !state.isPlain {
                 DisclosureGroup("高级本机路径（已自动识别）", isExpanded: $state.showAdvanced) {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 6) {
                         labeledField("Clash 端口") {
                             TextField("7897", text: $state.config.clashPort)
                                 .textFieldStyle(.roundedBorder)
-                                .font(.system(size: 12, design: .monospaced))
+                                .controlSize(.small)
+                                .font(.system(size: 11.5, design: .monospaced))
                         }
                         labeledField("真实 Claude 路径") {
                             TextField("/opt/homebrew/bin/claude", text: $state.config.realClaudePath)
                                 .textFieldStyle(.roundedBorder)
-                                .font(.system(size: 11.5, design: .monospaced))
+                                .controlSize(.small)
+                                .font(.system(size: 11, design: .monospaced))
                         }
                         labeledField("活跃网卡") {
                             TextField("Wi-Fi", text: $state.config.activeNetworkService)
                                 .textFieldStyle(.roundedBorder)
-                                .font(.system(size: 12))
+                                .controlSize(.small)
+                                .font(.system(size: 11.5))
                         }
                     }
-                    .padding(.top, 6)
+                    .padding(.top, 4)
                 }
-                .font(.system(size: 12))
+                .font(.system(size: 11.5))
                 .foregroundColor(.white.opacity(0.65))
             }
 
@@ -1018,13 +1097,13 @@ struct ContentView: View {
                     Text(state.isApplying
                          ? (state.isPlain ? "正在自动配置并检查..." : "正在部署配置并自检...")
                          : (state.isPlain ? "一键配好并帮我检查" : "一键应用全部配置并自检"))
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 12.5, weight: .semibold))
                 }
                 .foregroundColor(.white)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
+                .padding(.vertical, 6.5)
                 .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
                         .fill(LinearGradient(colors: [appleBlue, Color(red: 0.06, green: 0.62, blue: 0.55)], startPoint: .leading, endPoint: .trailing))
                 )
             }
@@ -1032,40 +1111,43 @@ struct ContentView: View {
             .disabled(state.isApplying || !state.config.isISPComplete || state.config.port.trimmingCharacters(in: .whitespaces) == "12323")
             .opacity((state.isApplying || !state.config.isISPComplete || state.config.port.trimmingCharacters(in: .whitespaces) == "12323") ? 0.45 : 1)
 
-            Text(state.isPlain ? "修改前会自动留一份备份，随时可以点右上角撤销。" : "写入前自动备份至 ~/.ai-hydra-guard-backups/，随时可还原。")
-                .font(.system(size: 10.5))
+            Text(state.isPlain ? "先打开 Clash Verge 并导入普通节点；写入前会自动备份，随时可撤销。" : "写入前自动备份至 ~/.ai-hydra-guard-backups/，随时可还原。")
+                .font(.system(size: 10))
                 .foregroundColor(.white.opacity(0.45))
         }
-        .padding(14)
-        .liquidGlass(cornerRadius: 16)
+        .padding(11)
+        .liquidGlass(cornerRadius: 15)
 
-        // Manual Isolation & 4 Red Lines (lives cleanly in Setup tab)
-        VStack(alignment: .leading, spacing: 8) {
-            Label(state.isPlain ? "还有 2 步要自己点 + 4 条避坑提醒" : "手动隔离 2 步与四条红线", systemImage: "hand.raised.fill")
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundColor(appleOrange)
+        // STEP 3: Fingerprint Browser + Claude Web/CLI Authorization + 4 Red Lines
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                stepBadge("3", color: appleGreen)
+                Text(state.isPlain ? "独立登录 Claude（完成全套闭环）" : "环境隔离、Claude 授权与四条红线")
+                    .font(.system(size: 12.2, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.92))
+            }
 
             if state.isPlain {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("1. 单独用指纹浏览器（如 RoxyBrowser）登 Claude：代理填本地 127.0.0.1:\(state.config.clashPort)，把时区改成美国时间，关掉定位。")
-                    Text("2. 首次在终端登录 Claude：别在平时用的 Chrome 里点登录！复制下面这行跑完，把弹出的网址粘进指纹浏览器点同意：")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("① 网页版：用独立指纹浏览器（RoxyBrowser）填代理 127.0.0.1:\(state.config.clashPort)、美国时区、关定位，在里面登 Claude/绑卡。")
+                    Text("② 命令行（可选）：终端跑下方命令，把网址粘进指纹浏览器点同意：")
                 }
-                .font(.system(size: 11))
-                .foregroundColor(.white.opacity(0.68))
+                .font(.system(size: 10.3))
+                .foregroundColor(.white.opacity(0.70))
                 .fixedSize(horizontal: false, vertical: true)
             } else {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("1. RoxyBrowser：代理填 SOCKS5 127.0.0.1:\(state.config.clashPort)，时区自定义 \(state.config.timezone)，禁定位与 WebRTC。")
-                    Text("2. 首次 CLI 授权：绝不在主力 Chrome 授权！终端跑下方命令，把链接粘进 RoxyBrowser 点 Authorize：")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("① RoxyBrowser：SOCKS5 127.0.0.1:\(state.config.clashPort)，时区 \(state.config.timezone)，禁定位与 WebRTC，完成网页登录/绑卡。")
+                    Text("② CLI 授权（绝不在主力 Chrome）：终端跑下方命令，链接粘进 RoxyBrowser 点 Authorize：")
                 }
-                .font(.system(size: 11))
-                .foregroundColor(.white.opacity(0.68))
+                .font(.system(size: 10.3))
+                .foregroundColor(.white.opacity(0.70))
                 .fixedSize(horizontal: false, vertical: true)
             }
 
             HStack {
                 Text("BROWSER=echo claude auth login --claudeai")
-                    .font(.system(size: 10.5, design: .monospaced))
+                    .font(.system(size: 10.2, design: .monospaced))
                     .foregroundColor(appleCyan)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -1074,29 +1156,147 @@ struct ContentView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
             }
-            .padding(7)
-            .background(Color.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 8))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 5)
+            .background(Color.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 7))
 
             hairline
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2) {
                 if state.isPlain {
-                    Text("• 代理软件顶部永远保持「规则模式」，切地区只切普通节点")
-                    Text("• 端口严禁改成 12323（会导致 AI 频繁断线）")
-                    Text("• 别乱点领取官方白送的免费试用额度")
-                    Text("• 日常 Chrome 别登 Claude，也别用同一条专线帮别人注册")
+                    Text("• 始终保持「规则模式」，切地区只动普通节点 · 严禁切 12323 端口")
+                    Text("• 别乱领官方免费额度 · 主力 Chrome 永不登 Claude，不共 IP 帮他人注册")
                 } else {
-                    Text("• Clash 顶部永远保持「规则模式」，切地区只改 Proxies")
-                    Text("• 住宅出口严禁切 IPRoyal HTTP 12323")
-                    Text("• 别乱领 Claude 官方送的免费额度（「鸡蛋」）")
-                    Text("• 主力 Chrome 永不登录 Claude，绝不共 IP 帮他人注册")
+                    Text("• Clash 永保「规则模式」，切地区只改 Proxies · 严禁切 HTTP 12323")
+                    Text("• 别乱领官方免费额度（「鸡蛋」）· 主力 Chrome 永不登 Claude，不共 IP")
                 }
             }
-            .font(.system(size: 10.8))
-            .foregroundColor(.white.opacity(0.64))
+            .font(.system(size: 10.1))
+            .foregroundColor(.white.opacity(0.60))
+            .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(14)
-        .liquidGlass(cornerRadius: 16, tint: appleOrange, tintOpacity: 0.04, highlightOpacity: 0.22)
+        .padding(11)
+        .liquidGlass(cornerRadius: 15, tint: appleGreen, tintOpacity: 0.035, highlightOpacity: 0.22)
+
+        // STEP 4 (On-Demand): Temporary Phone Same-IP Share for KYC (Runtime-Only, Zero Config Mutation!)
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
+                stepBadge("4", color: appleOrange)
+                Text(state.isPlain ? "手机临时同 IP 过 KYC（按需）" : "手机临时同 IP 过 KYC（零改配置）")
+                    .font(.system(size: 12.2, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.92))
+                Spacer()
+                HStack(spacing: 4) {
+                    Circle()
+                        .fill(state.kycShareActive ? appleOrange : .white.opacity(0.30))
+                        .frame(width: 6, height: 6)
+                    Text(state.kycShareActive ? "共享中" : "已关闭")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(state.kycShareActive ? appleOrange : .white.opacity(0.48))
+                }
+            }
+
+            Text(state.isPlain
+                 ? "手机过人脸/证件 KYC 时临时开启：仅改内存开关，不碰任何已有配置，用完一键还原。"
+                 : "通过 Mihomo 运行时 API 临时开 allow-lan，零改动磁盘配置；用完一键还原，重启自动关。")
+                .font(.system(size: 10.2))
+                .foregroundColor(.white.opacity(0.66))
+                .fixedSize(horizontal: false, vertical: true)
+
+            if state.kycShareActive {
+                let displayIP = state.macHotspotIP.isEmpty ? (state.macWifiIP.isEmpty ? "请查看本机 Wi-Fi IP" : state.macWifiIP) : state.macHotspotIP
+                let ipKind = state.macHotspotIP.isEmpty ? "同 Wi-Fi 服务器" : "Mac 热点服务器"
+
+                VStack(spacing: 5) {
+                    HStack(spacing: 6) {
+                        Text(ipKind)
+                            .font(.system(size: 10.5))
+                            .foregroundColor(.white.opacity(0.55))
+                        Spacer()
+                        SpoilerValue(
+                            text: displayIP,
+                            isRevealed: state.isRevealed("kyc_lan_ip"),
+                            font: .system(size: 11.2, weight: .semibold, design: .monospaced),
+                            color: appleCyan,
+                            onTap: { state.toggleReveal("kyc_lan_ip") }
+                        )
+                        Button(action: { state.refreshKYCShareStatus() }) {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundColor(.white.opacity(0.65))
+                        }
+                        .buttonStyle(.plain)
+                        .help("刷新本机 Wi-Fi / 热点局域网地址")
+                        Button("复制") { state.copyText(displayIP, label: "Mac 局域网地址") }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                    }
+                    hairline
+                    HStack(spacing: 6) {
+                        Text("手机代理端口")
+                            .font(.system(size: 10.5))
+                            .foregroundColor(.white.opacity(0.55))
+                        Spacer()
+                        Text(state.config.clashPort)
+                            .font(.system(size: 11.2, weight: .semibold, design: .monospaced))
+                            .foregroundColor(.white.opacity(0.92))
+                        Button("复制") { state.copyText(state.config.clashPort, label: "代理端口") }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                    }
+                }
+                .padding(8)
+                .background(Color.black.opacity(0.26), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                Text("手机连同一 Wi-Fi（或点右侧开 Mac 热点）→ Wi-Fi 代理选「手动」填上方地址端口 → 过完改回关闭并还原")
+                    .font(.system(size: 10.1))
+                    .foregroundColor(.white.opacity(0.66))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            HStack(spacing: 6) {
+                Button(action: { state.toggleTemporaryKYCShare(enable: !state.kycShareActive) }) {
+                    HStack(spacing: 5) {
+                        if state.isTogglingKYC {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Image(systemName: state.kycShareActive ? "arrow.uturn.backward.circle.fill" : "iphone.radiowaves.left.and.right")
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                        Text(state.kycShareActive
+                             ? (state.isPlain ? "KYC 完成 · 一键关闭并还原" : "一键关闭 allow-lan 并还原")
+                             : (state.isPlain ? "临时开启手机同 IP 共享" : "临时开启局域网共享 (allow-lan)"))
+                            .font(.system(size: 11.5, weight: .semibold))
+                    }
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+                            .fill(state.kycShareActive
+                                  ? LinearGradient(colors: [appleRed, appleOrange], startPoint: .leading, endPoint: .trailing)
+                                  : LinearGradient(colors: [appleOrange.opacity(0.90), appleOrange.opacity(0.72)], startPoint: .leading, endPoint: .trailing))
+                    )
+                    .overlay(RoundedRectangle(cornerRadius: 8.5, style: .continuous).strokeBorder(Color.white.opacity(0.24), lineWidth: 0.75))
+                }
+                .buttonStyle(.plain)
+                .disabled(state.isTogglingKYC)
+
+                Button(action: { state.openInternetSharingSettings() }) {
+                    Image(systemName: "personalhotspot")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundColor(.white.opacity(0.84))
+                        .padding(.horizontal, 8.5)
+                        .padding(.vertical, 6)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8.5, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 8.5, style: .continuous).strokeBorder(Color.white.opacity(0.18), lineWidth: 0.75))
+                }
+                .buttonStyle(.plain)
+                .help("打开 macOS「系统设置 → 互联网共享」（如需用 Mac 开热点给手机连）")
+            }
+        }
+        .padding(11)
+        .liquidGlass(cornerRadius: 15, tint: appleOrange, tintOpacity: state.kycShareActive ? 0.08 : 0.035, highlightOpacity: state.kycShareActive ? 0.36 : 0.22)
     }
 
     // MARK: - Right Pane: Balanced 6-Card Liquid Glass Bento Grid (11 items left + 11 items right!)
@@ -1341,7 +1541,7 @@ struct ContentView: View {
                 .lineLimit(1)
             Spacer()
 
-            Text("v2.3.2")
+            Text("v2.4")
                 .font(.system(size: 10.5, design: .monospaced))
                 .foregroundColor(.white.opacity(0.38))
 
@@ -1490,6 +1690,15 @@ struct ContentView: View {
         case .issues: return state.isPlain ? "有问题 (\(state.failCount + state.warnCount))" : "待修 (\(state.failCount + state.warnCount))"
         case .passed: return state.isPlain ? "正常 (\(state.passCount))" : "通过 (\(state.passCount))"
         }
+    }
+
+    private func stepBadge(_ num: String, color: Color) -> some View {
+        Text(num)
+            .font(.system(size: 10.5, weight: .bold, design: .rounded))
+            .foregroundColor(.white)
+            .frame(width: 18, height: 18)
+            .background(Circle().fill(color.opacity(0.85)))
+            .overlay(Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: 0.6))
     }
 
     private func labeledField<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {

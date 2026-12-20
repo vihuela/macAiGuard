@@ -158,7 +158,10 @@ enum PlainCopy {
         // Plain-language issue description
         switch item.id {
         case "clash_installed":    return "未检测到代理软件运行，请先打开 Clash Verge"
-        case "clash_mode_lan":     return "请把代理软件顶部改成「规则模式」并关闭局域网共享"
+        case "clash_mode_lan":
+            return (item.status == .warn && item.detail.contains("临时共享中"))
+                ? "当前处于手机 KYC 临时共享中（未改动原配置，用完点一键还原）"
+                : "请把代理软件顶部改成「规则模式」并关闭局域网共享"
         case "clash_ipv6_dns":     return "防泄露设置还没生效，点右侧按钮一键配好"
         case "clash_tun":          return "全电脑接管开关未完全就绪，建议点右侧修复"
         case "clash_perf":         return "还没开启网速优化，点右侧一键提升响应速度"
@@ -184,7 +187,10 @@ enum PlainCopy {
         guard mode == .plain else { return item.guidance }
         switch item.id {
         case "clash_installed":    return "请先安装并打开 Clash Verge 软件，导入你平时用的普通节点。"
-        case "clash_mode_lan":     return "打开代理软件，把顶部模式选成「规则」，并关闭「允许局域网连接」。"
+        case "clash_mode_lan":
+            return (item.status == .warn && item.detail.contains("临时共享中"))
+                ? "过完手机 KYC 后，去左侧「填写 / 改专线 → 第 4 步」点「KYC 完成 · 一键还原」即可恢复。"
+                : "点右侧按钮自动帮你改为「规则模式」并关闭局域网共享。"
         case "clash_ipv6_dns":     return "点右侧「一键配好」，自动帮你关闭容易泄密的设置。"
         case "clash_tun":          return "在代理软件里打开「TUN 虚拟网卡」开关，或点右侧「一键配好」升级速度更快的模式。"
         case "clash_perf":         return "点右侧「一键配好」，自动开启并发提速与防断线保活。"

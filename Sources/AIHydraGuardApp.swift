@@ -7,12 +7,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        UserDefaults.standard.set(false, forKey: "NSQuitAlwaysKeepsWindows")
         DispatchQueue.main.async {
             for window in NSApp.windows {
+                window.isRestorable = false
                 window.titlebarAppearsTransparent = true
                 window.titleVisibility = .hidden
                 window.isMovableByWindowBackground = true
                 window.backgroundColor = .clear
+                window.center()
             }
         }
     }
@@ -31,6 +34,6 @@ struct AIHydraGuardApp: App {
             ContentView()
         }
         .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 1240, height: 830)
+        .defaultSize(width: 1240, height: 790)
     }
 }

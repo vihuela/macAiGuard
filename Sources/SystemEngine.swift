@@ -432,15 +432,20 @@ enum SystemEngine {
         ))
 
         let modeRule = regexMatch(#"(?m)^mode:\s*rule\b"#, in: yamlTxt)
-        let allowLanOff = regexMatch(#"(?m)^allow-lan:\s*false\b"#, in: yamlTxt)
+        let liveAllowLan = getLiveAllowLan()
+        let allowLanOff = (liveAllowLan != nil) ? (liveAllowLan == false) : regexMatch(#"(?m)^allow-lan:\s*false\b"#, in: yamlTxt)
         emit(CheckItem(
             id: "clash_mode_lan",
             category: .clashBoost,
             title: "规则模式（mode: rule）且关闭局域网代理",
-            status: (modeRule && allowLanOff) ? .pass : .fail,
-            detail: "mode=\(modeRule ? "rule" : "非rule") · allow-lan=\(allowLanOff ? "false" : "true/缺失")",
-            guidance: "点击右侧按钮可自动改为「规则模式（mode: rule）」并关闭局域网代理（allow-lan: false）。",
-            fixAction: .applyClashConfig
+            status: (modeRule && allowLanOff) ? .pass : (liveAllowLan == true && modeRule ? .warn : .fail),
+            detail: liveAllowLan == true
+                ? "mode=\(modeRule ? "rule" : "非rule") · allow-lan=true（手机 KYC 临时共享中）"
+                : "mode=\(modeRule ? "rule" : "非rule") · allow-lan=\(allowLanOff ? "false" : "true/缺失")",
+            guidance: liveAllowLan == true
+                ? "当前开启了手机临时 KYC 局域网共享，过完 KYC 后请去「填写 / 改专线 → 第 4 步」点一键关闭并还原。"
+                : "点击右侧按钮可自动改为「规则模式（mode: rule）」并关闭局域网代理（allow-lan: false）。",
+            fixAction: liveAllowLan == true ? nil : .applyClashConfig
         ))
 
         let ipv6Off = regexMatch(#"(?m)^ipv6:\s*false\b"#, in: yamlTxt)
@@ -1240,6 +1245,141 @@ exec "\(realBin)" "$@"
 
     static func openClashVerge() {
         _ = run("/usr/bin/open", ["-a", "Clash Verge"], timeout: 5)
+    }
+
+    static func openInternetSharingSettings() {
+        _ = run("/usr/bin/open", ["x-apple.systempreferences:com.apple.Sharing-Settings.extension?Internet"], timeout: 5)
+    }
+
+    // MARK: - Runtime-Only Phone KYC Same-IP Share (Zero Config File Mutation!)
+    struct MihomoController: Sendable {
+        let unixSocket: String?
+        let tcpAddress: String?
+        let secret: String?
+    }
+
+    static func findMihomoController() -> MihomoController? {
+        let fm = FileManager.default
+        let uid = getuid()
+
+        // 1. Clash Verge Rev system-service unix socket (most common on macOS)
+        let svcSock = "/var/run/clash-verge-service/users/\(uid)/verge-mihomo.sock"
+        if fm.fileExists(atPath: svcSock) {
+            return MihomoController(unixSocket: svcSock, tcpAddress: nil, secret: nil)
+        }
+
+        // 2. Dynamically inspect running verge-mihomo process -ext-ctl-unix argument
+        let psOut = run("/usr/bin/pgrep", ["-fl", "verge-mihomo"], timeout: 3).stdout
+        if let dynSock = firstCapture(#"-ext-ctl-unix\s+(\S+)"#, in: psOut), fm.fileExists(atPath: dynSock) {
+            return MihomoController(unixSocket: dynSock, tcpAddress: nil, secret: nil)
+        }
+
+        // 3. Fallback to config.yaml external-controller-unix or TCP external-controller
+        if let cfgTxt = try? String(contentsOfFile: clashConfigPath, encoding: .utf8) {
+            if let cfgSock = firstCapture(#"(?m)^external-controller-unix:\s*(.+)$"#, in: cfgTxt)?
+                .trimmingCharacters(in: CharacterSet(charactersIn: " '\"")),
+               fm.fileExists(atPath: cfgSock) {
+                return MihomoController(unixSocket: cfgSock, tcpAddress: nil, secret: nil)
+            }
+            if let tcp = firstCapture(#"(?m)^external-controller:\s*(.+)$"#, in: cfgTxt)?
+                .trimmingCharacters(in: CharacterSet(charactersIn: " '\"")),
+               !tcp.isEmpty {
+                let sec = firstCapture(#"(?m)^secret:\s*(.+)$"#, in: cfgTxt)?
+                    .trimmingCharacters(in: CharacterSet(charactersIn: " '\""))
+                return MihomoController(unixSocket: nil, tcpAddress: tcp, secret: sec)
+            }
+        }
+        return nil
+    }
+
+    static func getLiveAllowLan() -> Bool? {
+        guard let ctl = findMihomoController() else { return nil }
+        var args = ["-sS", "--max-time", "3"]
+        let url: String
+        if let sock = ctl.unixSocket {
+            args += ["--unix-socket", sock]
+            url = "http://localhost/configs"
+        } else if let tcp = ctl.tcpAddress {
+            if let sec = ctl.secret, !sec.isEmpty {
+                args += ["-H", "Authorization: Bearer \(sec)"]
+            }
+            url = "http://\(tcp)/configs"
+        } else {
+            return nil
+        }
+        args.append(url)
+        let r = run("/usr/bin/curl", args, timeout: 4)
+        guard r.code == 0, let data = r.stdout.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let allowLan = obj["allow-lan"] as? Bool else {
+            return nil
+        }
+        return allowLan
+    }
+
+    /// Toggles ONLY Clash in-memory `allow-lan` via Mihomo runtime API.
+    /// Never writes or modifies Script.js, config.yaml, or verge.yaml — 100% fail-safe!
+    static func setTemporaryKYCShare(enabled: Bool) -> Result<String, Error> {
+        guard let ctl = findMihomoController() else {
+            return .failure(NSError(domain: "AIHydraGuard", code: 70, userInfo: [
+                NSLocalizedDescriptionKey: "未找到运行中的 Clash 内核控制通道，请确认 Clash Verge Rev 已启动"
+            ]))
+        }
+        var args = ["-sS", "--max-time", "4", "-X", "PATCH", "-H", "Content-Type: application/json",
+                    "-d", enabled ? #"{"allow-lan":true}"# : #"{"allow-lan":false}"#]
+        let url: String
+        if let sock = ctl.unixSocket {
+            args += ["--unix-socket", sock]
+            url = "http://localhost/configs"
+        } else if let tcp = ctl.tcpAddress {
+            if let sec = ctl.secret, !sec.isEmpty {
+                args += ["-H", "Authorization: Bearer \(sec)"]
+            }
+            url = "http://\(tcp)/configs"
+        } else {
+            return .failure(NSError(domain: "AIHydraGuard", code: 71, userInfo: [
+                NSLocalizedDescriptionKey: "Clash 控制通道不可用"
+            ]))
+        }
+        args.append(url)
+        let r = run("/usr/bin/curl", args, timeout: 5)
+        guard r.code == 0 else {
+            return .failure(NSError(domain: "AIHydraGuard", code: 72, userInfo: [
+                NSLocalizedDescriptionKey: "切换 Clash 局域网共享失败：\(r.stderr)"
+            ]))
+        }
+        let verified = getLiveAllowLan()
+        if verified == enabled {
+            return .success(enabled
+                ? "已临时开启手机同 IP 共享（仅内存生效，未改任何配置文件，重启 Clash 也会自动关）"
+                : "已关闭临时手机共享并还原为安全状态（allow-lan=false）")
+        }
+        return .failure(NSError(domain: "AIHydraGuard", code: 73, userInfo: [
+            NSLocalizedDescriptionKey: "已发送切换指令但校验未生效，请检查 Clash Verge 状态"
+        ]))
+    }
+
+    /// Returns Mac's Wi-Fi LAN IP and (if macOS Internet Sharing hotspot is active) hotspot gateway IP
+    static func detectMacLanIPs() -> (wifiIP: String?, hotspotIP: String?) {
+        var wifiIP: String? = nil
+        for iface in ["en0", "en1", "en2"] {
+            let r = run("/usr/sbin/ipconfig", ["getifaddr", iface], timeout: 2)
+            let ip = r.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+            if r.code == 0 && !ip.isEmpty {
+                wifiIP = ip
+                break
+            }
+        }
+        var hotspotIP: String? = nil
+        for br in ["bridge100", "bridge101"] {
+            let r = run("/usr/sbin/ipconfig", ["getifaddr", br], timeout: 2)
+            let ip = r.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+            if r.code == 0 && !ip.isEmpty {
+                hotspotIP = ip
+                break
+            }
+        }
+        return (wifiIP, hotspotIP)
     }
 
     static func cleanOldKeychain() -> Result<String, Error> {

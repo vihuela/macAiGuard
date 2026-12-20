@@ -33,6 +33,10 @@ final class AppState: ObservableObject {
     @Published var revealedKeys: Set<String> = []
     @Published var showPassword: Bool = false
     @Published var showAdvanced: Bool = false
+    @Published var kycShareActive: Bool = false
+    @Published var isTogglingKYC: Bool = false
+    @Published var macWifiIP: String = ""
+    @Published var macHotspotIP: String = ""
 
     var isPlain: Bool { displayMode == .plain }
 
@@ -100,6 +104,7 @@ final class AppState: ObservableObject {
         self.isSetupConfigured = detected.isISPComplete
         // Auto-select tab: already configured -> Overview (left); blank machine -> Setup (left)!
         self.sidebarTab = detected.isISPComplete ? .overview : .setup
+        refreshKYCShareStatus()
         runFullScan()
         refreshRuleSetStatus()
         if !detected.server.isEmpty {
@@ -228,6 +233,8 @@ final class AppState: ObservableObject {
                 }
             }
             let bks = SystemEngine.listBackups()
+            let liveAllowLan = SystemEngine.getLiveAllowLan() ?? false
+            let lanIPs = SystemEngine.detectMacLanIPs()
             await MainActor.run {
                 withAnimation(.easeOut(duration: 0.2)) {
                     self.items = scanned
@@ -235,6 +242,9 @@ final class AppState: ObservableObject {
                     self.scanTotalCount = scanned.count
                     self.activeScanCategory = nil
                     self.backups = bks
+                    self.kycShareActive = liveAllowLan
+                    self.macWifiIP = lanIPs.wifiIP ?? ""
+                    self.macHotspotIP = lanIPs.hotspotIP ?? ""
                     self.isScanning = false
                 }
                 let fails = scanned.filter { $0.status == .fail }.count
@@ -304,6 +314,8 @@ final class AppState: ObservableObject {
             let scanned = SystemEngine.runAllChecks(config: cfg)
             let bks = SystemEngine.listBackups()
             let ruleOv = SystemEngine.checkMetaCubeXRemote(clashPort: cfg.clashPort)
+            let liveAllowLan = SystemEngine.getLiveAllowLan() ?? false
+            let lanIPs = SystemEngine.detectMacLanIPs()
             let lastNote = stepsLog.last ?? "已完成"
             await MainActor.run {
                 self.items = scanned
@@ -311,6 +323,9 @@ final class AppState: ObservableObject {
                 self.scanTotalCount = scanned.count
                 self.ruleOverview = ruleOv
                 self.backups = bks
+                self.kycShareActive = liveAllowLan
+                self.macWifiIP = lanIPs.wifiIP ?? ""
+                self.macHotspotIP = lanIPs.hotspotIP ?? ""
                 self.isApplying = false
                 let fails = scanned.filter { $0.status == .fail }.count
                 self.isSetupConfigured = self.config.isISPComplete
@@ -375,6 +390,8 @@ final class AppState: ObservableObject {
             let updatedRuleOv: RuleSetOverview? = (action == .syncMetaCubeX || action == .applyClashConfig)
                 ? SystemEngine.checkMetaCubeXRemote(clashPort: cfg.clashPort)
                 : nil
+            let liveAllowLan = SystemEngine.getLiveAllowLan() ?? false
+            let lanIPs = SystemEngine.detectMacLanIPs()
             await MainActor.run {
                 self.items = scanned
                 self.scanCompletedCount = scanned.count
@@ -384,6 +401,9 @@ final class AppState: ObservableObject {
                     self.isSetupConfigured = self.config.isISPComplete
                 }
                 self.backups = bks
+                self.kycShareActive = liveAllowLan
+                self.macWifiIP = lanIPs.wifiIP ?? ""
+                self.macHotspotIP = lanIPs.hotspotIP ?? ""
                 self.isApplying = false
                 switch result {
                 case .success(let msg): self.setBanner(msg, isError: false)
@@ -404,6 +424,8 @@ final class AppState: ObservableObject {
             let detected = SystemEngine.detectCurrentConfig()
             let scanned = SystemEngine.runAllChecks(config: detected)
             let ruleOv = SystemEngine.checkMetaCubeXRemote(clashPort: detected.clashPort)
+            let liveAllowLan = SystemEngine.getLiveAllowLan() ?? false
+            let lanIPs = SystemEngine.detectMacLanIPs()
             await MainActor.run {
                 self.config = detected
                 self.isSetupConfigured = detected.isISPComplete
@@ -412,6 +434,9 @@ final class AppState: ObservableObject {
                 self.scanCompletedCount = scanned.count
                 self.scanTotalCount = scanned.count
                 self.ruleOverview = ruleOv
+                self.kycShareActive = liveAllowLan
+                self.macWifiIP = lanIPs.wifiIP ?? ""
+                self.macHotspotIP = lanIPs.hotspotIP ?? ""
                 self.isApplying = false
                 if !detected.server.isEmpty { self.refreshIPPurity() }
                 switch res {
@@ -426,6 +451,54 @@ final class AppState: ObservableObject {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         setBanner("已复制\(label)到剪贴板", isError: false)
+    }
+
+    func refreshKYCShareStatus() {
+        Task.detached {
+            let live = SystemEngine.getLiveAllowLan() ?? false
+            let ips = SystemEngine.detectMacLanIPs()
+            await MainActor.run {
+                self.kycShareActive = live
+                self.macWifiIP = ips.wifiIP ?? ""
+                self.macHotspotIP = ips.hotspotIP ?? ""
+            }
+        }
+    }
+
+    func toggleTemporaryKYCShare(enable: Bool) {
+        guard !isTogglingKYC else { return }
+        isTogglingKYC = true
+        setBanner(
+            enable
+                ? (isPlain ? "正在临时开启手机同 IP 共享（不改动任何配置文件）..." : "正在通过 Mihomo 运行时 API 临时开启 allow-lan...")
+                : (isPlain ? "正在关闭临时手机共享并还原安全状态..." : "正在还原 Mihomo 运行时 allow-lan=false..."),
+            isError: false
+        )
+        Task.detached {
+            let res = SystemEngine.setTemporaryKYCShare(enabled: enable)
+            let live = SystemEngine.getLiveAllowLan() ?? false
+            let ips = SystemEngine.detectMacLanIPs()
+            await MainActor.run {
+                self.kycShareActive = live
+                self.macWifiIP = ips.wifiIP ?? ""
+                self.macHotspotIP = ips.hotspotIP ?? ""
+                self.isTogglingKYC = false
+                switch res {
+                case .success(let msg):
+                    self.setBanner(msg, isError: false)
+                    if !self.isScanning && !self.isApplying {
+                        self.runFullScan()
+                    }
+                case .failure(let err):
+                    self.setBanner(err.localizedDescription, isError: true)
+                }
+            }
+        }
+    }
+
+    func openInternetSharingSettings() {
+        SystemEngine.openInternetSharingSettings()
+        setBanner(isPlain ? "已打开系统「互联网共享」页面，如需用 Mac 开热点给手机连可在此开启。" : "已打开 macOS 系统设置 → 互联网共享。", isError: false)
     }
 
     func openURL(_ urlString: String) {
