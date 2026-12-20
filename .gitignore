@@ -8,3 +8,6 @@ assets/*.iconset/
 assets/icon_1024.png
 .swiftpm/
 .build/
+
+.wrangler/
+web/.wrangler/

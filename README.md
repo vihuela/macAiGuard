@@ -1,5 +1,7 @@
 # AI Hydra Guard（AI 九头蛇守卫）
 
+> 🌐 **官网介绍与一键下载**：https://ai-hydra-guard.pages.dev/
+
 一款采用 **Apple Liquid Glass（液态玻璃）** 设计语言的原生 macOS SwiftUI 工具，用于一键巡检并自动配置 **GPT / Gemini / Claude 独享静态住宅专线分流 + Clash Verge Rev 满血调优 + 本机 Claude CLI 双层硬熔断**。
 
 ## 核心能力

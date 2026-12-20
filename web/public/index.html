@@ -1,0 +1,847 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI Hydra Guard · AI 九头蛇守卫 — macOS 纯本地 AI 专线体检与防封工具</title>
+  <meta name="description" content="原生 macOS 液态玻璃工具。纯本地运行、离线可检、默认仅检测不乱改配置，一站式完成 Clash 满血加强、GPT/Gemini/Claude 通用专线加固与 Claude 专属防封保护。" />
+  <meta property="og:title" content="AI Hydra Guard · AI 九头蛇守卫" />
+  <meta property="og:description" content="macOS 纯本地 AI 防降智与 Claude 防封体检工具：默认仅检测、一键配好、自动备份还原。" />
+  <meta property="og:image" content="/preview-v2.4.webp" />
+  <meta property="og:type" content="website" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="AI Hydra Guard · AI 九头蛇守卫" />
+  <meta name="twitter:description" content="纯本地安全体检 + Clash 满血加强 + GPT/Gemini/Claude 独享住宅专线 + Claude 专属防封。" />
+  <meta name="twitter:image" content="/preview-v2.4.webp" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0%25' stop-color='%2364D2FF'/><stop offset='100%25' stop-color='%230A84FF'/></linearGradient></defs><rect width='64' height='64' rx='16' fill='%230B101B'/><path d='M32 10 L50 18 V33 C50 45 42 52 32 56 C22 52 14 45 14 33 V18 Z' fill='url(%23g)'/></svg>" />
+  <style>
+    :root {
+      --bg: #070a12;
+      --bg-elev: rgba(255, 255, 255, 0.045);
+      --glass: rgba(24, 30, 44, 0.54);
+      --border: rgba(255, 255, 255, 0.13);
+      --border-hi: rgba(255, 255, 255, 0.30);
+      --text: #f5f7fb;
+      --text-2: rgba(235, 240, 252, 0.72);
+      --text-3: rgba(215, 224, 245, 0.48);
+      --blue: #0A84FF;
+      --cyan: #64D2FF;
+      --green: #30D158;
+      --orange: #FF9F0A;
+      --purple: #5E5CE6;
+      --radius: 22px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; background: var(--bg); color: var(--text); }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+      line-height: 1.6;
+      background:
+        radial-gradient(900px 560px at 14% 4%, rgba(10, 132, 255, 0.20), transparent 65%),
+        radial-gradient(760px 480px at 86% 10%, rgba(100, 210, 255, 0.13), transparent 62%),
+        radial-gradient(840px 560px at 68% 72%, rgba(94, 92, 230, 0.13), transparent 65%),
+        linear-gradient(180deg, #090d18 0%, #060911 100%);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    a { color: inherit; text-decoration: none; }
+
+    .container {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Liquid Glass Surface */
+    .glass {
+      position: relative;
+      background: linear-gradient(155deg, rgba(255,255,255,0.08) 0%, rgba(255,255,255,0.03) 38%, rgba(10,14,24,0.34) 100%);
+      backdrop-filter: blur(24px) saturate(145%);
+      -webkit-backdrop-filter: blur(24px) saturate(145%);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    }
+
+    /* Sticky Top Nav */
+    .nav-wrap {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(22px) saturate(150%);
+      -webkit-backdrop-filter: blur(22px) saturate(150%);
+      background: rgba(8, 11, 20, 0.68);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .nav {
+      height: 62px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    .brand-icon {
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      background: linear-gradient(145deg, rgba(100,210,255,0.22), rgba(10,132,255,0.12));
+      border: 1px solid rgba(255,255,255,0.24);
+      display: grid;
+      place-items: center;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.35);
+    }
+    .brand-sub {
+      font-size: 12px;
+      color: var(--text-3);
+      font-weight: 500;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      font-size: 13.5px;
+      color: var(--text-2);
+    }
+    .nav-links a:hover { color: #fff; }
+    .nav-cta {
+      padding: 7px 15px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #fff;
+      background: linear-gradient(180deg, #1b8fff 0%, #0A84FF 100%);
+      border: 1px solid rgba(255,255,255,0.28);
+      box-shadow: 0 6px 20px rgba(10, 132, 255, 0.34);
+      transition: transform 0.16s ease, box-shadow 0.16s ease;
+    }
+    .nav-cta:hover { transform: translateY(-1px); box-shadow: 0 10px 26px rgba(10, 132, 255, 0.45); }
+
+    /* Hero */
+    .hero {
+      padding: 68px 0 36px;
+      text-align: center;
+    }
+    .trust-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: #63e685;
+      background: rgba(48, 209, 88, 0.10);
+      border: 1px solid rgba(48, 209, 88, 0.30);
+      backdrop-filter: blur(12px);
+      margin-bottom: 22px;
+    }
+    .hero h1 {
+      margin: 0 auto 18px;
+      max-width: 780px;
+      font-size: clamp(34px, 5.4vw, 56px);
+      line-height: 1.12;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      background: linear-gradient(180deg, #ffffff 10%, rgba(226, 236, 255, 0.78) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .hero h1 .accent {
+      background: linear-gradient(100deg, #7be0ff 0%, #2f9bff 65%, #7b8cff 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .hero-desc {
+      margin: 0 auto 30px;
+      max-width: 650px;
+      font-size: clamp(15px, 1.8vw, 17.5px);
+      color: var(--text-2);
+      font-weight: 400;
+    }
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      padding: 13px 26px;
+      border-radius: 999px;
+      font-size: 15px;
+      font-weight: 600;
+      color: #fff;
+      background: linear-gradient(180deg, #2193ff 0%, #0A84FF 100%);
+      border: 1px solid rgba(255,255,255,0.32);
+      box-shadow: 0 12px 34px rgba(10, 132, 255, 0.38), inset 0 1px 0 rgba(255,255,255,0.36);
+      transition: transform 0.16s ease, box-shadow 0.16s ease;
+    }
+    .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 16px 40px rgba(10, 132, 255, 0.50); }
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 13px 22px;
+      border-radius: 999px;
+      font-size: 14.5px;
+      font-weight: 500;
+      color: var(--text);
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.18);
+      backdrop-filter: blur(14px);
+      transition: background 0.16s ease, border-color 0.16s ease;
+    }
+    .btn-secondary:hover { background: rgba(255,255,255,0.11); border-color: rgba(255,255,255,0.32); }
+    .hero-meta {
+      font-size: 12.5px;
+      color: var(--text-3);
+      margin-bottom: 42px;
+    }
+
+    /* Product Preview Showcase */
+    .showcase-wrap {
+      position: relative;
+      max-width: 1020px;
+      margin: 0 auto 24px;
+    }
+    .showcase-glow {
+      position: absolute;
+      inset: -18px 8% -24px;
+      background: radial-gradient(ellipse at 50% 45%, rgba(10,132,255,0.28), rgba(100,210,255,0.10) 45%, transparent 72%);
+      filter: blur(36px);
+      z-index: 0;
+      pointer-events: none;
+    }
+    .showcase-frame {
+      position: relative;
+      z-index: 1;
+      padding: 10px;
+      border-radius: 26px;
+      background: linear-gradient(155deg, rgba(255,255,255,0.15), rgba(255,255,255,0.03) 50%, rgba(255,255,255,0.08));
+      border: 1px solid rgba(255,255,255,0.20);
+      box-shadow: 0 34px 80px rgba(0, 0, 0, 0.55);
+    }
+    .showcase-frame img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 17px;
+    }
+
+    /* Trust Strip */
+    .trust-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin: 32px 0 72px;
+    }
+    .trust-card {
+      padding: 18px 18px;
+      border-radius: 18px;
+    }
+    .trust-card .t-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      color: #fff;
+      margin-bottom: 6px;
+    }
+    .trust-card p {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--text-2);
+      line-height: 1.55;
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    /* Section Header */
+    .sec {
+      padding: 36px 0 64px;
+    }
+    .sec-head {
+      text-align: center;
+      margin-bottom: 36px;
+    }
+    .sec-kicker {
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--cyan);
+      margin-bottom: 8px;
+    }
+    .sec-head h2 {
+      margin: 0 0 10px;
+      font-size: clamp(24px, 3.4vw, 34px);
+      font-weight: 700;
+      letter-spacing: -0.025em;
+    }
+    .sec-head p {
+      margin: 0 auto;
+      max-width: 600px;
+      font-size: 14.5px;
+      color: var(--text-2);
+    }
+
+    /* 3+1 Feature Bento */
+    .bento {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 16px;
+    }
+    .bento-card {
+      padding: 26px 26px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .bento-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .bento-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 11px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+    .b-blue { color: #75bfff; background: rgba(10,132,255,0.14); border: 1px solid rgba(10,132,255,0.32); }
+    .b-cyan { color: #7ce2ff; background: rgba(100,210,255,0.13); border: 1px solid rgba(100,210,255,0.30); }
+    .b-green { color: #67e688; background: rgba(48,209,88,0.12); border: 1px solid rgba(48,209,88,0.30); }
+    .b-orange { color: #ffc15e; background: rgba(255,159,10,0.12); border: 1px solid rgba(255,159,10,0.30); }
+
+    .bento-card h3 {
+      margin: 0;
+      font-size: 19px;
+      font-weight: 650;
+      letter-spacing: -0.015em;
+    }
+    .bento-card .lead {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--text-2);
+    }
+    .check-list {
+      list-style: none;
+      margin: 4px 0 0;
+      padding: 0;
+      display: grid;
+      gap: 8px;
+    }
+    .check-list li {
+      position: relative;
+      padding-left: 22px;
+      font-size: 13.2px;
+      color: rgba(240, 244, 255, 0.86);
+    }
+    .check-list li::before {
+      content: "✓";
+      position: absolute;
+      left: 0;
+      top: 0;
+      color: var(--green);
+      font-weight: 700;
+    }
+
+    /* 4-Step Usage Guide */
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 16px;
+    }
+    .step-card {
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .step-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      font-size: 13px;
+      font-weight: 700;
+      color: #fff;
+      background: linear-gradient(145deg, var(--cyan), var(--blue));
+      box-shadow: 0 4px 14px rgba(10,132,255,0.35);
+    }
+    .step-title-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .step-card h3 {
+      margin: 0;
+      font-size: 16.5px;
+      font-weight: 650;
+    }
+    .step-card p {
+      margin: 0;
+      font-size: 13.2px;
+      color: var(--text-2);
+    }
+    .code-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(0, 0, 0, 0.36);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      font-family: var(--mono);
+      font-size: 12px;
+      color: #8ce3ff;
+      overflow-x: auto;
+    }
+    .code-box code { white-space: nowrap; }
+    .copy-btn {
+      flex-shrink: 0;
+      cursor: pointer;
+      padding: 5px 10px;
+      border-radius: 8px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #fff;
+      background: rgba(255,255,255,0.10);
+      border: 1px solid rgba(255,255,255,0.18);
+      transition: background 0.15s ease;
+    }
+    .copy-btn:hover { background: rgba(255,255,255,0.18); }
+    .inline-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--cyan);
+      font-weight: 600;
+      font-size: 13px;
+    }
+    .inline-link:hover { text-decoration: underline; }
+
+    /* Security Callout */
+    .security-banner {
+      padding: 28px 30px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+    }
+    .security-banner h3 {
+      margin: 0 0 6px;
+      font-size: 18px;
+    }
+    .security-banner p {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--text-2);
+      max-width: 680px;
+    }
+
+    /* Footer with subtle corner visitor counter */
+    footer {
+      margin-top: 48px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      padding: 26px 0 34px;
+      font-size: 12.5px;
+      color: var(--text-3);
+    }
+    .footer-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .footer-left {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .x-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #fff;
+      background: linear-gradient(135deg, rgba(100,210,255,0.18), rgba(10,132,255,0.16));
+      border: 1px solid rgba(100,210,255,0.42);
+      box-shadow: 0 4px 16px rgba(100,210,255,0.16);
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .x-pill:hover { transform: translateY(-1px); box-shadow: 0 6px 22px rgba(100,210,255,0.32); }
+    .x-pill .handle { color: var(--cyan); font-family: var(--mono); font-weight: 500; }
+
+    .views-corner {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: rgba(215, 224, 245, 0.45);
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+    }
+
+    /* Responsive */
+    @media (max-width: 900px) {
+      .trust-grid { grid-template-columns: repeat(2, 1fr); }
+      .bento, .steps { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 640px) {
+      .nav-links { display: none; }
+      .hero { padding: 44px 0 24px; }
+      .trust-grid { grid-template-columns: 1fr; }
+      .showcase-frame { padding: 6px; border-radius: 18px; }
+      .showcase-frame img { border-radius: 12px; }
+      .footer-inner { justify-content: space-between; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Sticky Glass Navigation -->
+  <header class="nav-wrap">
+    <div class="container nav">
+      <a class="brand" href="#">
+        <span class="brand-icon" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+            <path d="M12 2L20 5.5V11.8C20 17 16.5 20.6 12 22C7.5 20.6 4 17 4 11.8V5.5L12 2Z" stroke="url(#ng)" stroke-width="2" fill="rgba(100,210,255,0.16)"/>
+            <path d="M9 12.2L11.1 14.3L15.3 9.8" stroke="#64D2FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <defs><linearGradient id="ng" x1="4" y1="2" x2="20" y2="22" gradientUnits="userSpaceOnUse"><stop stop-color="#64D2FF"/><stop offset="1" stop-color="#0A84FF"/></linearGradient></defs>
+          </svg>
+        </span>
+        <span>AI Hydra Guard</span>
+        <span class="brand-sub">AI 九头蛇守卫</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#features">核心能力</a>
+        <a href="#guide">4 步上手</a>
+        <a href="#security">隐私与安全</a>
+        <a href="https://github.com/vihuela/macAiGuard" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+      <a class="nav-cta" id="navDownload" href="https://github.com/vihuela/macAiGuard/releases/download/v2.4.0/AIHydraGuard-v2.4.0-macOS-universal.zip">下载 macOS 版</a>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container">
+        <div class="trust-pill">
+          <span>🔒</span>
+          <span>100% 纯本地运行 · 离线可检 · 默认只读不改配置 · 开源可审</span>
+        </div>
+        <h1>
+          给 GPT · Gemini · Claude<br />
+          <span class="accent">配好满血防封专线</span>
+        </h1>
+        <p class="hero-desc">
+          专为 Mac 打造的 Apple Liquid Glass 原生巡检与一键加固工具。不换你原来的机场，打开先做 22 项纯本地安全体检；默认只看不改，确认后再由你一键配好，且支持随时一键还原。
+        </p>
+
+        <div class="hero-actions">
+          <a class="btn-primary" id="heroDownload" href="https://github.com/vihuela/macAiGuard/releases/download/v2.4.0/AIHydraGuard-v2.4.0-macOS-universal.zip">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span id="heroDownloadText">免费下载 macOS 通用版 (v2.4.0)</span>
+          </a>
+          <a class="btn-secondary" href="https://github.com/vihuela/macAiGuard" target="_blank" rel="noopener">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55 0-.27-.01-1.17-.02-2.12-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.25.45-2.28 1.19-3.08-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a10.9 10.9 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.08 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14 0 1.55-.01 2.8-.01 3.18 0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
+            <span>查看开源源码</span>
+          </a>
+        </div>
+        <div class="hero-meta" id="heroMeta">
+          支持 macOS 13.0+ · Apple Silicon (M1–M4) &amp; Intel Universal 双架构 · 零遥测 · 永久免费
+        </div>
+
+        <div class="showcase-wrap">
+          <div class="showcase-glow"></div>
+          <div class="showcase-frame">
+            <img src="/preview-v2.4.webp" alt="AI Hydra Guard v2.4 大白话模式实机界面（Apple Liquid Glass）" width="2500" height="1570" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4 Trust Pillars -->
+    <section class="container">
+      <div class="trust-grid">
+        <div class="glass trust-card">
+          <div class="t-head"><span class="dot" style="background: var(--green);"></span>离线可用 · 零上传</div>
+          <p>核心配置检查完全离线在本地运行，账密与 IP 绝不离开你的 Mac，零统计 SDK、零云端服务器。</p>
+        </div>
+        <div class="glass trust-card">
+          <div class="t-head"><span class="dot" style="background: var(--cyan);"></span>默认仅检测 · 不乱改</div>
+          <p>打开 App 仅执行只读安全体检并亮灯提示，绝不擅自修改你的系统；只有你手动点击修复才会写入。</p>
+        </div>
+        <div class="glass trust-card">
+          <div class="t-head"><span class="dot" style="background: var(--blue);"></span>写前自动备份 · 可还原</div>
+          <p>每次应用配置前自动备份原文件到本地目录，右上角提供一键撤销还原，零试错成本。</p>
+        </div>
+        <div class="glass trust-card">
+          <div class="t-head"><span class="dot" style="background: var(--orange);"></span>大白话 / 专业双模式</div>
+          <p>默认「大白话模式」普通用户一眼看懂，右上角随时切换「专业模式」核对全部底层网络与脚本参数。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Core Capabilities -->
+    <section class="sec" id="features">
+      <div class="container">
+        <div class="sec-head">
+          <div class="sec-kicker">Core Architecture</div>
+          <h2>四大清晰加固模块，22 项体检一屏看全</h2>
+          <p>把容易踩坑的网络防漏、内核提速、AI 专线分流与 Claude 防封隔离拆解为四张直观卡片，绿灯静默、红灯一键修好。</p>
+        </div>
+
+        <div class="bento">
+          <!-- Module 1 -->
+          <article class="glass bento-card">
+            <div class="bento-top">
+              <span class="bento-badge b-blue">⚡ 模块一 · Clash 满血加强</span>
+            </div>
+            <h3>释放 Clash Verge Rev 满血性能</h3>
+            <p class="lead">告别默认配置下的高延迟、假死与双栈旁路泄露，日常刷网页与用 AI 一起丝滑。</p>
+            <ul class="check-list">
+              <li>强制核验规则模式（<code>mode: rule</code>）与关闭局域网代理，防止误切全局</li>
+              <li>彻底封死 IPv6 旁路，开启 DNS <code>fake-ip</code> 防止 AI 域名解析泄露</li>
+              <li>自动升级 TUN 内核态 <code>mixed</code> 混合栈，同时接管浏览器与命令行流量</li>
+              <li>开启 <code>tcp-concurrent</code> 并发竞速与 <code>keep-alive (15s/60s)</code> 长连接保活</li>
+            </ul>
+          </article>
+
+          <!-- Module 2 -->
+          <article class="glass bento-card">
+            <div class="bento-top">
+              <span class="bento-badge b-cyan">🛡 模块二 · AI 通用加固</span>
+            </div>
+            <h3>GPT · Gemini · Claude 公共专线</h3>
+            <p class="lead">保留你原有的日常机场看视频、刷网页，仅让三大 AI 走独享美国静态住宅 IP。</p>
+            <ul class="check-list">
+              <li>AI 策略组严格 <strong>Fail-Closed</strong>（仅留 <code>[独享住宅, REJECT]</code>），故障即熔断绝不串线</li>
+              <li>住宅出口锁定 <code>SOCKS5:12324</code>，自动拦截容易断连的 <code>HTTP:12323</code> 坑位</li>
+              <li>拦截 AI 域名 QUIC（<code>UDP 443</code>），毫秒级回落稳定 TCP HTTP/2 告别转圈卡死</li>
+              <li>每日自动校验并同步 MetaCubeX 官方 <code>.mrs</code> 规则集，双轨实测分流不烧住宅流量</li>
+            </ul>
+          </article>
+
+          <!-- Module 3 -->
+          <article class="glass bento-card">
+            <div class="bento-top">
+              <span class="bento-badge b-green">🔐 模块三 · Claude 专属加固</span>
+            </div>
+            <h3>全维度 Claude 防封与边界隔离</h3>
+            <p class="lead">针对 Anthropic 高强度风控打造，覆盖网页端、Claude Code CLI 与手机 KYC 场景。</p>
+            <ul class="check-list">
+              <li>补齐 Anthropic 官方 IP 段、CLI 进程名兜底与 <code>withpersona.com</code> 验证分流</li>
+              <li>Claude CLI 外层硬熔断保护壳 + macOS <code>uchg</code> 防覆盖锁，没开代理绝不裸连</li>
+              <li>内层 <code>settings.json</code> 6 项防漏变量互保（对齐美西时区、自动清除中转站残留）</li>
+              <li>内置<strong>手机临时同 IP 过 KYC</strong>：仅改 Clash 内存开关、零改动磁盘配置、一键还原</li>
+            </ul>
+          </article>
+
+          <!-- Module 4 -->
+          <article class="glass bento-card">
+            <div class="bento-top">
+              <span class="bento-badge b-orange">✨ 模块四 · 系统防漏与纯净度</span>
+            </div>
+            <h3>IP 纯净度体检 + 防截图隐私打码</h3>
+            <p class="lead">买完静态住宅好不好用、有没有旧桌面残留、截图发社群会不会泄密，一次替你把关。</p>
+            <ul class="check-list">
+              <li>一键关闭活跃网卡 IPv6（切手机 5G 热点也不泄密），清理旧版钥匙串与桌面端缓存</li>
+              <li>多源并行体检静态住宅纯净度（S～D 评级、欺诈评分、代理风险、非机房 ISP 核验）</li>
+              <li>默认开启 Telegram 风格动态粒子打码，自动遮罩 IP / 网段 / 账号，点击单项可临时查看</li>
+              <li>支持纯网页版 AI 用户：未安装命令行版 Claude 时自动柔和跳过，不报假红灯</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4-Step Guide -->
+    <section class="sec" id="guide">
+      <div class="container">
+        <div class="sec-head">
+          <div class="sec-kicker">Quick Start</div>
+          <h2>4 步从零闭环，5 分钟完成配置</h2>
+          <p>即使从未折腾过代理脚本，按顺序点完这 4 步即可跑通 GPT / Gemini / Claude 独享防封环境。</p>
+        </div>
+
+        <div class="steps">
+          <!-- Step 1 -->
+          <div class="glass step-card">
+            <div class="step-title-row">
+              <span class="step-num">1</span>
+              <h3>下载安装并首次放行</h3>
+            </div>
+            <p>下载最新版 Universal 安装包解压，拖进「应用程序（<code>/Applications</code>）」。因开源项目未购买 Apple 付费公证签名，首次打开若提示无法验证，在终端执行一次放行命令即可：</p>
+            <div class="code-box">
+              <code id="cmd-xattr">xattr -cr /Applications/AIHydraGuard.app && open /Applications/AIHydraGuard.app</code>
+              <button class="copy-btn" data-copy="cmd-xattr">复制</button>
+            </div>
+          </div>
+
+          <!-- Step 2 -->
+          <div class="glass step-card">
+            <div class="step-title-row">
+              <span class="step-num">2</span>
+              <h3>准备一条美国独享静态住宅 IP</h3>
+            </div>
+            <p>在 IPRoyal 选「代理 → ISP → 创建新的订单」→ <strong>专属代理</strong> → 数量改回 <strong>1 个</strong>（默认勾 5 个，约 $4/月）→ 地区选<strong>美国</strong>；买完后把协议改成 <strong>SOCKS5（端口 12324）</strong>点复制代理。</p>
+            <div>
+              <a class="inline-link" href="https://iproyal.cn/?r=1895724" target="_blank" rel="noopener">前往 IPRoyal 静态住宅购买页（专属邀请通道）↗</a>
+            </div>
+          </div>
+
+          <!-- Step 3 -->
+          <div class="glass step-card">
+            <div class="step-title-row">
+              <span class="step-num">3</span>
+              <h3>粘贴专线，一键配好并体检</h3>
+            </div>
+            <p>先打开 <strong>Clash Verge Rev</strong> 导入你日常使用的普通机场；随后打开 AI Hydra Guard，在「填写 / 改专线」整行粘贴专线信息点<strong>自动填</strong>，再点<strong>「一键配好并帮我检查」</strong>，等待 22 项全部变绿。</p>
+            <p style="font-size: 12px; color: var(--text-3);">💡 如果你只想先检查当前电脑是否存在泄露隐患，无需填专线，打开就能直接免费只读体检。</p>
+          </div>
+
+          <!-- Step 4 -->
+          <div class="glass step-card">
+            <div class="step-title-row">
+              <span class="step-num">4</span>
+              <h3>独立登录 Claude &amp; 按需手机 KYC</h3>
+            </div>
+            <p>网页版建议在独立指纹浏览器（代理填 <code>127.0.0.1:7897</code>、对齐美国时区）登录，绝不在主力 Chrome 登 Claude；命令行版首次授权跑下方命令并把链接粘进指纹浏览器：</p>
+            <div class="code-box">
+              <code id="cmd-oauth">BROWSER=echo claude auth login --claudeai</code>
+              <button class="copy-btn" data-copy="cmd-oauth">复制</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Security & Open-Source Statement -->
+        <div class="glass security-banner" id="security">
+          <div>
+            <h3>🔒 为什么敢放心用？因为代码 100% 透明、零云端上传</h3>
+            <p>AI Hydra Guard 纯 SwiftUI 原生编写、无任何第三方闭源 SDK。所有文件读写仅限本机 Clash 与 Claude 配置目录，写入前必先备份；完整源码公开在 GitHub，你也可以直接 <code>./build.sh</code> 在本机从源码编译。</p>
+          </div>
+          <a class="btn-primary" id="bottomDownload" href="https://github.com/vihuela/macAiGuard/releases/download/v2.4.0/AIHydraGuard-v2.4.0-macOS-universal.zip">
+            <span>立即下载</span>
+            <span id="bottomVersion">v2.4.0</span>
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div class="footer-left">
+        <span>AI Hydra Guard · MIT Open Source</span>
+        <a class="x-pill" href="https://x.com/hey_matcha404" target="_blank" rel="noopener">
+          <span>𝕏</span>
+          <span>抹茶拿铁</span>
+          <span class="handle">@hey_matcha404</span>
+          <span>↗</span>
+        </a>
+        <a href="https://github.com/vihuela/macAiGuard/releases" target="_blank" rel="noopener" style="color: var(--text-2);">全部版本 Releases</a>
+      </div>
+      <!-- Discreet corner visitor counter (Cloudflare Pages Function + KV) -->
+      <div class="views-corner" id="viewsBox" title="全站累计访问量（无 Cookie、不采集个人信息）" style="opacity: 0; transition: opacity 0.3s ease;">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+        <span id="viewsCount">--</span>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    // 1. Copy buttons for terminal commands
+    document.querySelectorAll('.copy-btn').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const el = document.getElementById(btn.dataset.copy);
+        if (!el) return;
+        try {
+          await navigator.clipboard.writeText(el.textContent.trim());
+          const old = btn.textContent;
+          btn.textContent = '已复制 ✓';
+          setTimeout(() => { btn.textContent = old; }, 1600);
+        } catch {}
+      });
+    });
+
+    // 2. Auto-sync latest GitHub Release download URL so the page never goes stale
+    (async () => {
+      try {
+        const res = await fetch('https://api.github.com/repos/vihuela/macAiGuard/releases/latest', {
+          headers: { 'Accept': 'application/vnd.github+json' }
+        });
+        if (!res.ok) return;
+        const rel = await res.json();
+        const tag = rel.tag_name;
+        const zip = (rel.assets || []).find(a => a.name.endsWith('-macOS-universal.zip'));
+        if (tag && zip && zip.browser_download_url) {
+          ['navDownload', 'heroDownload', 'bottomDownload'].forEach(id => {
+            const a = document.getElementById(id);
+            if (a) a.href = zip.browser_download_url;
+          });
+          const ht = document.getElementById('heroDownloadText');
+          if (ht) ht.textContent = `免费下载 macOS 通用版 (${tag})`;
+          const bv = document.getElementById('bottomVersion');
+          if (bv) bv.textContent = tag;
+        }
+      } catch {}
+    })();
+
+    // 3. First-party Cloudflare Pages Function + KV visitor counter (no cookies, zero third-party trackers)
+    (async () => {
+      try {
+        const res = await fetch('/api/views', { method: 'POST' });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (typeof data.views === 'number') {
+          const box = document.getElementById('viewsBox');
+          const num = document.getElementById('viewsCount');
+          if (num) num.textContent = data.views.toLocaleString('en-US');
+          if (box) box.style.opacity = '1';
+        }
+      } catch {}
+    })();
+  </script>
+</body>
+</html>

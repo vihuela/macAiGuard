@@ -1,0 +1,7 @@
+name = "ai-hydra-guard"
+compatibility_date = "2025-12-01"
+pages_build_output_dir = "public"
+
+[[kv_namespaces]]
+binding = "STATS_KV"
+id = "d485f2235feb46319b79ba1517ee1210"
