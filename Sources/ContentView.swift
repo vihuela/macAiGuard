@@ -1698,7 +1698,7 @@ struct ContentView: View {
                 .lineLimit(1)
             Spacer()
 
-            Text("v2.6")
+            Text("v2.6.1")
                 .font(.system(size: 10.5, design: .monospaced))
                 .foregroundColor(.white.opacity(0.38))
 

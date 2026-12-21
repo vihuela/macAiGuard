@@ -552,17 +552,17 @@ enum SystemEngine {
         let quicOk = ["ai_openai", "ai_anthropic", "ai_gemini"].allSatisfy {
             yamlTxt.contains("AND,((NETWORK,UDP),(DST-PORT,443),(RULE-SET,\($0))),REJECT")
         }
-        let stunOk = yamlTxt.contains("AND,((NETWORK,UDP),(DST-PORT,3478)),REJECT") &&
-                     yamlTxt.contains("AND,((NETWORK,UDP),(DST-PORT,19302)),REJECT")
+        let stunScopedOk = yamlTxt.contains("AND,((NETWORK,UDP),(DST-PORT,3478),(PROCESS-NAME-REGEX,") &&
+                           yamlTxt.contains("AND,((NETWORK,UDP),(DST-PORT,19302),(PROCESS-NAME-REGEX,")
         emit(CheckItem(
             id: "ai_quic",
             category: .commonAI,
-            title: "AI QUIC 拦截回落 + WebRTC/STUN 防泄露",
-            status: (quicOk && stunOk) ? .pass : .warn,
-            detail: (quicOk && stunOk)
-                ? "QUIC (UDP 443) 回落 + STUN (UDP 3478/19302) 防 WebRTC 泄露均已启用"
-                : (quicOk ? "QUIC 已启用，建议一键补上 STUN (UDP 3478/19302) 防 WebRTC 泄露规则" : "尚未配置 AI QUIC 拦截与 WebRTC STUN 防泄露规则"),
-            guidance: "拦截双层代理下的 UDP 443（毫秒级回落稳定 TCP HTTP/2），同时阻断 UDP 3478/19302 防止浏览器或桌面端通过 WebRTC/STUN 泄露真实 IP。",
+            title: "AI QUIC 拦截回落 + 浏览器/AI 精准 WebRTC 防漏",
+            status: (quicOk && stunScopedOk) ? .pass : .warn,
+            detail: (quicOk && stunScopedOk)
+                ? "QUIC (UDP 443) 回落 + 仅限浏览器/AI 进程 STUN (3478/19302) 拦截（零误伤微信/会议）"
+                : (quicOk ? "QUIC 已启用，建议一键升级为进程级精准 WebRTC 防漏（放行微信/飞书/腾讯会议/Zoom）" : "尚未配置 AI QUIC 拦截与精准 WebRTC 防泄露规则"),
+            guidance: "拦截双层代理下的 UDP 443（毫秒级回落稳定 TCP HTTP/2），同时仅针对浏览器、指纹浏览器与 AI 客户端拦截 UDP 3478/19302，彻底放行微信、飞书、腾讯会议与 Zoom 桌面端。",
             fixAction: .applyClashConfig
         ))
 
@@ -1054,9 +1054,9 @@ function main(config, profileName) {
   ];
 
   const aiRules = [
-    // 阻断常见 WebRTC STUN 端口 (UDP 3478 / 19302)，防止浏览器或桌面端泄露真实 ISP IP
-    "AND,((NETWORK,UDP),(DST-PORT,3478)),REJECT",
-    "AND,((NETWORK,UDP),(DST-PORT,19302)),REJECT",
+    // 精准按进程阻断浏览器 / 指纹浏览器 / AI 客户端的 WebRTC STUN (UDP 3478 / 19302)，完全放行微信/飞书/腾讯会议/Zoom
+    "AND,((NETWORK,UDP),(DST-PORT,3478),(PROCESS-NAME-REGEX,(?i)(Chrome|WebKit|Safari|Firefox|Edge|Arc|Brave|Roxy|AdsPower|BitBrowser|HubStudio|Claude|ChatGPT|Gemini|Codex))),REJECT",
+    "AND,((NETWORK,UDP),(DST-PORT,19302),(PROCESS-NAME-REGEX,(?i)(Chrome|WebKit|Safari|Firefox|Edge|Arc|Brave|Roxy|AdsPower|BitBrowser|HubStudio|Claude|ChatGPT|Gemini|Codex))),REJECT",
     "AND,((NETWORK,UDP),(DST-PORT,443),(RULE-SET,ai_openai)),REJECT",
     "AND,((NETWORK,UDP),(DST-PORT,443),(RULE-SET,ai_anthropic)),REJECT",
     "AND,((NETWORK,UDP),(DST-PORT,443),(RULE-SET,ai_gemini)),REJECT",
@@ -1244,9 +1244,9 @@ function main(config, profileName) {
   ];
 
   const aiRules = [
-    // 阻断常见 WebRTC STUN 端口 (UDP 3478 / 19302)，防止浏览器或桌面端泄露真实 ISP IP
-    "AND,((NETWORK,UDP),(DST-PORT,3478)),REJECT",
-    "AND,((NETWORK,UDP),(DST-PORT,19302)),REJECT",
+    // 精准按进程阻断浏览器 / 指纹浏览器 / AI 客户端的 WebRTC STUN (UDP 3478 / 19302)，完全放行微信/飞书/腾讯会议/Zoom
+    "AND,((NETWORK,UDP),(DST-PORT,3478),(PROCESS-NAME-REGEX,(?i)(Chrome|WebKit|Safari|Firefox|Edge|Arc|Brave|Roxy|AdsPower|BitBrowser|HubStudio|Claude|ChatGPT|Gemini|Codex))),REJECT",
+    "AND,((NETWORK,UDP),(DST-PORT,19302),(PROCESS-NAME-REGEX,(?i)(Chrome|WebKit|Safari|Firefox|Edge|Arc|Brave|Roxy|AdsPower|BitBrowser|HubStudio|Claude|ChatGPT|Gemini|Codex))),REJECT",
     // 拦截 AI 域名 QUIC (UDP 443)，1ms 自动回落稳定 TCP HTTP/2
     "AND,((NETWORK,UDP),(DST-PORT,443),(RULE-SET,ai_openai)),REJECT",
     "AND,((NETWORK,UDP),(DST-PORT,443),(RULE-SET,ai_anthropic)),REJECT",
