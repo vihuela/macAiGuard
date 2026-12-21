@@ -40,6 +40,48 @@ final class AppState: ObservableObject {
     @Published var isTogglingKYC: Bool = false
     @Published var macWifiIP: String = ""
     @Published var macHotspotIP: String = ""
+    @Published var liveClashPortOnline: Bool = true
+    @Published var liveClashMode: String = "rule"
+    private var didBootstrap: Bool = false
+    private var watchTimer: Timer?
+
+    enum MenuBarSeverity {
+        case healthy
+        case warning
+        case alert
+    }
+
+    var menuBarSeverity: MenuBarSeverity {
+        if !liveClashPortOnline || (!liveClashMode.isEmpty && liveClashMode.lowercased() != "rule") || failCount > 0 {
+            return .alert
+        }
+        if kycShareActive || warnCount > 0 {
+            return .warning
+        }
+        return .healthy
+    }
+
+    var menuBarStatusLine: String {
+        if !liveClashPortOnline {
+            return "🔴 警告：Clash 代理端口未运行"
+        }
+        if !liveClashMode.isEmpty && liveClashMode.lowercased() != "rule" {
+            return "🔴 警告：Clash 处于「\(liveClashMode)」模式，请切回规则模式"
+        }
+        if failCount > 0 {
+            return "🔴 发现 \(failCount) 项安全异常待修复"
+        }
+        if kycShareActive {
+            return "🟡 手机 KYC 临时共享中（用完请还原）"
+        }
+        if warnCount > 0 {
+            return "🟡 \(passCount)/\(items.count) 通过 · \(warnCount) 项可优化"
+        }
+        if items.isEmpty {
+            return "🛡️ AI Hydra Guard 初始化中..."
+        }
+        return "🟢 \(items.count)/\(items.count) 全部安全"
+    }
 
     var isPlain: Bool { displayMode == .plain }
 
@@ -107,6 +149,8 @@ final class AppState: ObservableObject {
     }
 
     func bootstrap() {
+        guard !didBootstrap else { return }
+        didBootstrap = true
         let detected = SystemEngine.detectCurrentConfig()
         self.config = detected
         self.backups = SystemEngine.listBackups()
@@ -123,6 +167,32 @@ final class AppState: ObservableObject {
         refreshVPNNodePurity()
         if !detected.server.isEmpty {
             refreshIPPurity()
+        }
+        startBackgroundWatch()
+    }
+
+    /// Lightweight 60s local-only watchdog (5ms unix socket + local port check, zero external network requests)
+    func startBackgroundWatch() {
+        watchTimer?.invalidate()
+        watchTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.refreshRuntimeWatchdog()
+            }
+        }
+    }
+
+    func refreshRuntimeWatchdog() {
+        let cPort = config.clashPort.isEmpty ? "7897" : config.clashPort
+        Task.detached {
+            let alive = SystemEngine.isPortOpen("127.0.0.1", port: cPort)
+            let rt = SystemEngine.getLiveClashRuntime()
+            await MainActor.run {
+                self.liveClashPortOnline = alive
+                if let rt {
+                    self.kycShareActive = rt.allowLan
+                    self.liveClashMode = rt.mode
+                }
+            }
         }
     }
 
@@ -498,11 +568,15 @@ final class AppState: ObservableObject {
     }
 
     func refreshKYCShareStatus() {
+        let cPort = config.clashPort.isEmpty ? "7897" : config.clashPort
         Task.detached {
-            let live = SystemEngine.getLiveAllowLan() ?? false
+            let alive = SystemEngine.isPortOpen("127.0.0.1", port: cPort)
+            let rt = SystemEngine.getLiveClashRuntime()
             let ips = SystemEngine.detectMacLanIPs()
             await MainActor.run {
-                self.kycShareActive = live
+                self.liveClashPortOnline = alive
+                self.kycShareActive = rt?.allowLan ?? false
+                self.liveClashMode = rt?.mode ?? ""
                 self.macWifiIP = ips.wifiIP ?? ""
                 self.macHotspotIP = ips.hotspotIP ?? ""
             }

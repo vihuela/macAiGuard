@@ -258,7 +258,7 @@ struct SpoilerValue: View {
 
 // MARK: - Main Apple Liquid Glass View
 struct ContentView: View {
-    @StateObject private var state = AppState()
+    @ObservedObject var state: AppState
     @State private var hoverXBadge = false
 
     // Restrained Apple HIG semantic palette
@@ -1698,7 +1698,7 @@ struct ContentView: View {
                 .lineLimit(1)
             Spacer()
 
-            Text("v2.5")
+            Text("v2.6")
                 .font(.system(size: 10.5, design: .monospaced))
                 .foregroundColor(.white.opacity(0.38))
 

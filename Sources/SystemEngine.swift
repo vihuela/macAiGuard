@@ -377,7 +377,7 @@ enum SystemEngine {
             // 一、Clash 满血加强 (5)
             CheckItem(id: "clash_installed", category: .clashBoost, title: "Clash Verge Rev 已安装并运行", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
             CheckItem(id: "clash_mode_lan", category: .clashBoost, title: "规则模式（mode: rule）且关闭局域网代理", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
-            CheckItem(id: "clash_ipv6_dns", category: .clashBoost, title: "Clash IPv6 关闭 & DNS fake-ip 开启", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
+            CheckItem(id: "clash_ipv6_dns", category: .clashBoost, title: "Clash IPv6 关闭 & DNS fake-ip 实测接管", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
             CheckItem(id: "clash_tun", category: .clashBoost, title: "TUN 模式开启（推荐 mixed 混合内核栈）", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
             CheckItem(id: "clash_perf", category: .clashBoost, title: "Clash 性能调优（tcp-concurrent + keep-alive）", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
 
@@ -385,7 +385,7 @@ enum SystemEngine {
             CheckItem(id: "script_exists", category: .commonAI, title: "全局扩展脚本 Script.js 已配置", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
             CheckItem(id: "ai_fail_closed", category: .commonAI, title: "AI 策略组严格 Fail-Closed（仅留 [住宅 IP, REJECT]）", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
             CheckItem(id: "iproyal_socks5", category: .commonAI, title: "住宅出口锁定 SOCKS5（严禁切 IPRoyal HTTP:12323）", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
-            CheckItem(id: "ai_quic", category: .commonAI, title: "AI QUIC（UDP 443）拦截回落 TCP HTTP/2 规则", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
+            CheckItem(id: "ai_quic", category: .commonAI, title: "AI QUIC 拦截回落 + WebRTC/STUN 防泄露", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
             CheckItem(id: "metacubex_mrs", category: .commonAI, title: "MetaCubeX 每日自动更新规则集（.mrs 本地缓存）", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
             CheckItem(id: "live_gpt", category: .commonAI, title: "实时实测：ChatGPT / OpenAI 命中独享静态住宅", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
             CheckItem(id: "live_daily", category: .commonAI, title: "实时实测：日常流量走原有机场（不消耗住宅流量）", status: .checking, detail: "等待检测...", guidance: "", fixAction: nil),
@@ -450,15 +450,20 @@ enum SystemEngine {
 
         let ipv6Off = regexMatch(#"(?m)^ipv6:\s*false\b"#, in: yamlTxt)
         let dnsBlk = firstCapture(#"(?m)^dns:\n((?:  .*\n)+)"#, in: yamlTxt) ?? ""
-        let dnsOk = dnsBlk.contains("enhanced-mode: fake-ip") && dnsBlk.contains("ipv6: false")
+        let dnsCfgOk = dnsBlk.contains("enhanced-mode: fake-ip") && dnsBlk.contains("ipv6: false")
+        let fakeIPProbe = probeFakeIPDNS()
+        let dnsLiveOk = fakeIPProbe.isFakeIP
+        let dnsStatus: CheckStatus = (ipv6Off && dnsCfgOk && dnsLiveOk) ? .pass : ((ipv6Off && dnsCfgOk) ? .warn : .fail)
         emit(CheckItem(
             id: "clash_ipv6_dns",
             category: .clashBoost,
-            title: "Clash IPv6 关闭 & DNS fake-ip 开启",
-            status: (ipv6Off && dnsOk) ? .pass : .fail,
-            detail: "ipv6=\(ipv6Off ? "false" : "true") · fake-ip=\(dnsBlk.contains("enhanced-mode: fake-ip")) · dns.ipv6=\(dnsBlk.contains("ipv6: false") ? "false" : "未关")",
-            guidance: "点击右侧一键写入配置并重载 Clash，关闭 IPv6 防止双栈旁路泄露、确保 fake-ip 防 DNS 泄露。",
-            fixAction: .applyClashConfig
+            title: "Clash IPv6 关闭 & DNS fake-ip 实测接管",
+            status: dnsStatus,
+            detail: "ipv6=\(ipv6Off ? "false" : "true") · fake-ip配置=\(dnsCfgOk) · 实测解析=\(fakeIPProbe.resolvedIP.isEmpty ? "未命中" : fakeIPProbe.resolvedIP)\(dnsLiveOk ? "(已接管)" : "(非fake-ip)")",
+            guidance: (ipv6Off && dnsCfgOk && !dnsLiveOk)
+                ? "配置已写 fake-ip，但系统 DNS 解析未落入 198.18.x.x 段——请确认 Clash TUN 模式已开启并接管系统 DNS。"
+                : "点击右侧一键写入配置并重载 Clash，关闭 IPv6 并开启 fake-ip 实测接管防止 DNS 泄露。",
+            fixAction: (ipv6Off && dnsCfgOk && !dnsLiveOk) ? .openClashVerge : .applyClashConfig
         ))
 
         let tunBlk = firstCapture(#"(?m)^tun:\n((?:  .*\n)+)"#, in: yamlTxt) ?? ""
@@ -547,13 +552,17 @@ enum SystemEngine {
         let quicOk = ["ai_openai", "ai_anthropic", "ai_gemini"].allSatisfy {
             yamlTxt.contains("AND,((NETWORK,UDP),(DST-PORT,443),(RULE-SET,\($0))),REJECT")
         }
+        let stunOk = yamlTxt.contains("AND,((NETWORK,UDP),(DST-PORT,3478)),REJECT") &&
+                     yamlTxt.contains("AND,((NETWORK,UDP),(DST-PORT,19302)),REJECT")
         emit(CheckItem(
             id: "ai_quic",
             category: .commonAI,
-            title: "AI QUIC（UDP 443）拦截回落 TCP HTTP/2 规则",
-            status: quicOk ? .pass : .warn,
-            detail: quicOk ? "OpenAI / Anthropic / Gemini 三组均已启用" : "尚未配置 AI QUIC 拦截规则",
-            guidance: "拦截双层 SOCKS5 下的 UDP 443，让浏览器/Gemini 1ms 秒切稳定 TCP HTTP/2。",
+            title: "AI QUIC 拦截回落 + WebRTC/STUN 防泄露",
+            status: (quicOk && stunOk) ? .pass : .warn,
+            detail: (quicOk && stunOk)
+                ? "QUIC (UDP 443) 回落 + STUN (UDP 3478/19302) 防 WebRTC 泄露均已启用"
+                : (quicOk ? "QUIC 已启用，建议一键补上 STUN (UDP 3478/19302) 防 WebRTC 泄露规则" : "尚未配置 AI QUIC 拦截与 WebRTC STUN 防泄露规则"),
+            guidance: "拦截双层代理下的 UDP 443（毫秒级回落稳定 TCP HTTP/2），同时阻断 UDP 3478/19302 防止浏览器或桌面端通过 WebRTC/STUN 泄露真实 IP。",
             fixAction: .applyClashConfig
         ))
 
@@ -1045,6 +1054,9 @@ function main(config, profileName) {
   ];
 
   const aiRules = [
+    // 阻断常见 WebRTC STUN 端口 (UDP 3478 / 19302)，防止浏览器或桌面端泄露真实 ISP IP
+    "AND,((NETWORK,UDP),(DST-PORT,3478)),REJECT",
+    "AND,((NETWORK,UDP),(DST-PORT,19302)),REJECT",
     "AND,((NETWORK,UDP),(DST-PORT,443),(RULE-SET,ai_openai)),REJECT",
     "AND,((NETWORK,UDP),(DST-PORT,443),(RULE-SET,ai_anthropic)),REJECT",
     "AND,((NETWORK,UDP),(DST-PORT,443),(RULE-SET,ai_gemini)),REJECT",
@@ -1232,6 +1244,9 @@ function main(config, profileName) {
   ];
 
   const aiRules = [
+    // 阻断常见 WebRTC STUN 端口 (UDP 3478 / 19302)，防止浏览器或桌面端泄露真实 ISP IP
+    "AND,((NETWORK,UDP),(DST-PORT,3478)),REJECT",
+    "AND,((NETWORK,UDP),(DST-PORT,19302)),REJECT",
     // 拦截 AI 域名 QUIC (UDP 443)，1ms 自动回落稳定 TCP HTTP/2
     "AND,((NETWORK,UDP),(DST-PORT,443),(RULE-SET,ai_openai)),REJECT",
     "AND,((NETWORK,UDP),(DST-PORT,443),(RULE-SET,ai_anthropic)),REJECT",
@@ -1572,7 +1587,17 @@ exec "\(realBin)" "$@"
         return nil
     }
 
-    static func getLiveAllowLan() -> Bool? {
+    /// Verifies live macOS system DNS actually resolves AI domains into Clash TUN fake-ip range (198.18.0.0/15)
+    static func probeFakeIPDNS() -> (isFakeIP: Bool, resolvedIP: String) {
+        let r = run("/usr/bin/dscacheutil", ["-q", "host", "-a", "name", "openai.com"], timeout: 3)
+        if let ip = firstCapture(#"(?m)^ip_address:\s*(\d+\.\d+\.\d+\.\d+)"#, in: r.stdout) {
+            let isFake = ip.hasPrefix("198.18.") || ip.hasPrefix("198.19.")
+            return (isFake, ip)
+        }
+        return (false, "")
+    }
+
+    static func getLiveClashRuntime() -> (allowLan: Bool, mode: String)? {
         guard let ctl = findMihomoController() else { return nil }
         var args = ["-sS", "--max-time", "3"]
         let url: String
@@ -1594,7 +1619,12 @@ exec "\(realBin)" "$@"
               let allowLan = obj["allow-lan"] as? Bool else {
             return nil
         }
-        return allowLan
+        let mode = (obj["mode"] as? String) ?? ""
+        return (allowLan, mode)
+    }
+
+    static func getLiveAllowLan() -> Bool? {
+        getLiveClashRuntime()?.allowLan
     }
 
     /// Toggles ONLY Clash in-memory `allow-lan` via Mihomo runtime API.

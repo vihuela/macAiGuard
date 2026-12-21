@@ -104,14 +104,14 @@ enum PlainCopy {
         switch item.id {
         case "clash_installed":    return "代理软件 Clash Verge 已打开运行"
         case "clash_mode_lan":     return "已设为智能分流，不对外共享网络"
-        case "clash_ipv6_dns":     return "已防止真实位置与访问记录泄露"
+        case "clash_ipv6_dns":     return "已防止真实位置与访问记录泄露（已实测接管）"
         case "clash_tun":          return "已接管全电脑软件流量（网页+客户端）"
         case "clash_perf":         return "已开启网速加速与长连接防断线"
 
         case "script_exists":      return item.detail.contains("原有 VPN") ? "AI 分流加固规则已生效（VPN 模式）" : "独享静态住宅分流规则已配置"
         case "ai_fail_closed":     return "专线异常时自动断网，绝不乱串线"
         case "iproyal_socks5":     return item.detail.contains("未启用独享") ? "独享宽带（可选升级，当前走 VPN）" : "已锁定最稳定的专线连接方式"
-        case "ai_quic":            return "已防止 AI 网页卡死、秒切流畅通道"
+        case "ai_quic":            return "已防 AI 卡死 + 阻断 WebRTC 泄露真实 IP"
         case "metacubex_mrs":      return "AI 官网名单已同步到最新"
         case "extra_ai_rules":     return "客户端与身份验证通道均已兜底保护"
 
@@ -171,12 +171,12 @@ enum PlainCopy {
             switch item.id {
             case "clash_installed":    return "代理软件运行正常"
             case "clash_mode_lan":     return "AI 走专线，日常网站走原网络，互不干扰"
-            case "clash_ipv6_dns":     return "防定位泄露和防网址泄露均已开启"
+            case "clash_ipv6_dns":     return "实测系统域名解析已由防漏通道真实接管"
             case "clash_tun":          return "不仅保护浏览器，桌面软件和终端也能保护到"
             case "clash_perf":         return "响应更快，长对话不容易中途断线"
             case "ai_fail_closed":     return "专线万一故障直接拦截，绝不偷偷换 IP"
             case "iproyal_socks5":     return item.detail.contains("未启用独享") ? "当前走原有 VPN 节点，如需更强防封可随时可选升级" : "已避开容易断开的错误通道"
-            case "ai_quic":            return "OpenAI / Claude / Gemini 均已开启顺畅通道"
+            case "ai_quic":            return "防卡顿通道 + WebRTC/STUN 防漏保护均已开启"
             case "metacubex_mrs":      return "三大 AI 官网名单均为最新，每天自动更新"
             case "extra_ai_rules":     return "常用软件、隐藏接口和实名认证页全部覆盖"
             case "mac_ipv6":           return "就算切手机 5G 热点也不会暴露国内地址"
@@ -198,12 +198,18 @@ enum PlainCopy {
             return (item.status == .warn && item.detail.contains("临时共享中"))
                 ? "当前处于手机 KYC 临时共享中（未改动原配置，用完点一键还原）"
                 : "请把代理软件顶部改成「规则模式」并关闭局域网共享"
-        case "clash_ipv6_dns":     return "防泄露设置还没生效，点右侧按钮一键配好"
+        case "clash_ipv6_dns":
+            return item.status == .warn
+                ? "配置已写好，但实测系统域名还没走虚拟防漏通道，请确认 Clash TUN 已打开"
+                : "防泄露设置还没生效，点右侧按钮一键配好"
         case "clash_tun":          return "全电脑接管开关未完全就绪，建议点右侧修复"
         case "clash_perf":         return "还没开启网速优化，点右侧一键提升响应速度"
         case "ai_fail_closed":     return "还没开启断线保护，有切回普通节点风险"
         case "iproyal_socks5":     return "当前连接方式不稳定，点右侧一键切换为稳定模式"
-        case "ai_quic":            return "还没开启防卡死优化，点右侧一键补上"
+        case "ai_quic":
+            return item.detail.contains("WebRTC")
+                ? "防卡顿已开启，建议点右侧一键补上 WebRTC 防漏保护"
+                : "还没开启防卡死与 WebRTC 防漏保护，点右侧一键补上"
         case "metacubex_mrs":      return "AI 官网名单需要更新，点右侧一键同步"
         case "extra_ai_rules":     return "部分兜底保护规则缺失，点右侧一键补全"
         case "mac_ipv6":           return "备用网络未关闭，连手机热点时可能暴露真实位置"
@@ -227,13 +233,16 @@ enum PlainCopy {
             return (item.status == .warn && item.detail.contains("临时共享中"))
                 ? "过完手机 KYC 后，去左侧「填写 / 改专线 → 第 4 步」点「KYC 完成 · 一键还原」即可恢复。"
                 : "点右侧按钮自动帮你改为「规则模式」并关闭局域网共享。"
-        case "clash_ipv6_dns":     return "点右侧「一键配好」，自动帮你关闭容易泄密的设置。"
+        case "clash_ipv6_dns":
+            return item.status == .warn
+                ? "打开 Clash Verge 确认「TUN 模式」处于开启状态，然后点右上角「再查一遍」。"
+                : "点右侧「一键配好」，自动帮你关闭容易泄密的设置。"
         case "clash_tun":          return "在代理软件里打开「TUN 虚拟网卡」开关，或点右侧「一键配好」升级速度更快的模式。"
         case "clash_perf":         return "点右侧「一键配好」，自动开启并发提速与防断线保活。"
         case "script_exists":      return "切到左侧「填写 / 改专线」，粘贴你买到的美国静态住宅专线并点「一键配好」。"
         case "ai_fail_closed":     return "点右侧「一键配好」，确保专线断掉时直接拦截，绝不混用普通节点。"
         case "iproyal_socks5":     return "千万不要填 12323 端口（连 Claude/Gemini 会中断），点右侧一键改回稳定的 12324。"
-        case "ai_quic":            return "点右侧「一键配好」，避免浏览器访问 AI 时卡顿转圈。"
+        case "ai_quic":            return "点右侧「一键配好」，防止浏览器访问 AI 卡死，同时阻断 WebRTC 泄露真实 IP。"
         case "metacubex_mrs":      return "点右侧「更新名单」，把最新的 GPT / Claude / Gemini 网址名单同步下来。"
         case "extra_ai_rules":     return "点右侧「一键配好」，补齐桌面客户端和身份认证页的保护规则。"
         case "mac_ipv6":           return "点右侧「一键关闭」（系统可能会弹出开机密码框，输入即可）。"

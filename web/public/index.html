@@ -511,6 +511,39 @@
       max-width: 680px;
     }
 
+    /* Limitations & Clean Uninstall Card */
+    .limits-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 16px;
+      margin-top: 16px;
+    }
+    .limits-card {
+      padding: 22px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+    }
+    .limits-card h4 {
+      margin: 0;
+      font-size: 15.5px;
+      font-weight: 650;
+      color: #fff;
+    }
+    .limits-card p, .limits-card li {
+      margin: 0;
+      font-size: 12.8px;
+      color: var(--text-2);
+      line-height: 1.6;
+    }
+    .limits-card ul {
+      margin: 0;
+      padding-left: 18px;
+      display: grid;
+      gap: 5px;
+    }
+
     /* Footer with subtle corner visitor counter */
     footer {
       margin-top: 48px;
@@ -721,7 +754,7 @@
     /* Responsive */
     @media (max-width: 900px) {
       .trust-grid { grid-template-columns: repeat(2, 1fr); }
-      .bento, .steps { grid-template-columns: 1fr; }
+      .bento, .steps, .limits-grid { grid-template-columns: 1fr; }
     }
     @media (max-width: 640px) {
       .nav-links { display: none; }
@@ -754,7 +787,7 @@
         <a href="#security">隐私与安全</a>
         <a href="https://github.com/vihuela/macAiGuard" target="_blank" rel="noopener">GitHub</a>
       </nav>
-      <a class="nav-cta" id="navDownload" href="https://github.com/vihuela/macAiGuard/releases/download/v2.5.0/AIHydraGuard-v2.5.0-macOS-universal.zip">下载 macOS 版</a>
+      <a class="nav-cta" id="navDownload" href="https://github.com/vihuela/macAiGuard/releases/download/v2.6.0/AIHydraGuard-v2.6.0-macOS-universal.zip">下载 macOS 版</a>
     </div>
   </header>
 
@@ -775,9 +808,9 @@
         </p>
 
         <div class="hero-actions">
-          <a class="btn-primary" id="heroDownload" href="https://github.com/vihuela/macAiGuard/releases/download/v2.5.0/AIHydraGuard-v2.5.0-macOS-universal.zip">
+          <a class="btn-primary" id="heroDownload" href="https://github.com/vihuela/macAiGuard/releases/download/v2.6.0/AIHydraGuard-v2.6.0-macOS-universal.zip">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            <span id="heroDownloadText">免费下载 macOS 通用版 (v2.5.0)</span>
+            <span id="heroDownloadText">免费下载 macOS 通用版 (v2.6.0)</span>
           </a>
           <a class="btn-secondary" href="https://github.com/vihuela/macAiGuard" target="_blank" rel="noopener">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55 0-.27-.01-1.17-.02-2.12-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.25.45-2.28 1.19-3.08-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a10.9 10.9 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.08 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14 0 1.55-.01 2.8-.01 3.18 0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
@@ -840,7 +873,7 @@
             <p class="lead">告别默认配置下的高延迟、假死与双栈旁路泄露，日常刷网页与用 AI 一起丝滑。</p>
             <ul class="check-list">
               <li>强制核验规则模式（<code>mode: rule</code>）与关闭局域网代理，防止误切全局</li>
-              <li>彻底封死 IPv6 旁路，开启 DNS <code>fake-ip</code> 防止 AI 域名解析泄露</li>
+              <li>彻底封死 IPv6 旁路，开启 DNS <code>fake-ip</code> 并<strong>实测系统域名解析是否真实接管</strong></li>
               <li>自动升级 TUN 内核态 <code>mixed</code> 混合栈，同时接管浏览器与命令行流量</li>
               <li>开启 <code>tcp-concurrent</code> 并发竞速与 <code>keep-alive (15s/60s)</code> 长连接保活</li>
             </ul>
@@ -856,7 +889,7 @@
             <ul class="check-list">
               <li>无独享 IP 时自动排除香港/大陆节点并附带 <code>REJECT</code> 熔断；配独享 IP 后自动锁定 <strong>Fail-Closed</strong></li>
               <li>独享住宅出口支持全球合规地区并自动匹配国旗与时区，自动避开容易断连的 <code>HTTP:12323</code> 坑位</li>
-              <li>拦截 AI 域名 QUIC（<code>UDP 443</code>），毫秒级回落稳定 TCP HTTP/2 告别转圈卡死</li>
+              <li>拦截 AI QUIC（<code>UDP 443</code>）秒切 HTTP/2，同时<strong>阻断 STUN（<code>UDP 3478 / 19302</code>）防 WebRTC 泄露真实 IP</strong></li>
               <li>每日自动校验并同步 MetaCubeX 官方 <code>.mrs</code> 规则集，双轨实测分流不烧住宅流量</li>
             </ul>
           </article>
@@ -887,7 +920,7 @@
               <li>左侧一键切换「专属宽带｜当前 VPN」，实时查看当前机场节点风控打分、公共代理/机房属性</li>
               <li>一键关闭活跃网卡 IPv6（切手机 5G 热点也不泄密），清理旧版钥匙串与桌面端缓存</li>
               <li>默认开启 Telegram 风格动态粒子打码，自动遮罩 IP / 网段 / 账号，点击单项可临时查看</li>
-              <li>支持纯网页版 AI 用户：未安装命令行版 Claude 时自动柔和跳过，不报假红灯</li>
+              <li>支持纯网页版 AI 用户 + <strong>macOS 顶部菜单栏轻量守卫</strong>（Clash 掉线、误切全局或忘记关闭 KYC 共享时自动变色提醒）</li>
             </ul>
           </article>
         </div>
@@ -959,10 +992,31 @@
             <h3>🔒 为什么敢放心用？因为代码 100% 透明、零云端上传</h3>
             <p>AI Hydra Guard 纯 SwiftUI 原生编写、无任何第三方闭源 SDK。所有文件读写仅限本机 Clash 与 Claude 配置目录，写入前必先备份；完整源码公开在 GitHub，你也可以直接 <code>./build.sh</code> 在本机从源码编译。</p>
           </div>
-          <a class="btn-primary" id="bottomDownload" href="https://github.com/vihuela/macAiGuard/releases/download/v2.5.0/AIHydraGuard-v2.5.0-macOS-universal.zip">
+          <a class="btn-primary" id="bottomDownload" href="https://github.com/vihuela/macAiGuard/releases/download/v2.6.0/AIHydraGuard-v2.6.0-macOS-universal.zip">
             <span>立即下载</span>
-            <span id="bottomVersion">v2.5.0</span>
+            <span id="bottomVersion">v2.6.0</span>
           </a>
+        </div>
+
+        <!-- Honest Limitations & Zero-Brick Clean Uninstall -->
+        <div class="limits-grid">
+          <div class="glass limits-card">
+            <h4>📋 能力边界说明（坦诚告知）</h4>
+            <ul>
+              <li><strong>我们守住的</strong>：本机网络防漏（IPv6 / DNS <code>fake-ip</code> / WebRTC STUN / QUIC）、AI 专线 Fail-Closed、Clash 满血内核、Claude CLI 双层硬熔断与旧残留清理。</li>
+              <li><strong>不包含的</strong>：不自带任何代理服务器；无法替代浏览器指纹隔离（请配合 RoxyBrowser 等独立指纹环境），也不能绕过支付卡风控或逆转账号历史违规记录。</li>
+              <li><strong>绝不变砖</strong>：不修改 macOS 系统 <code>pf</code> 防火墙，绝不会在卸载后导致你的电脑断网或无法使用 AirDrop / 局域网。</li>
+            </ul>
+          </div>
+          <div class="glass limits-card">
+            <h4>🧹 彻底还原与卸载（零残留）</h4>
+            <p>卸载前点 App 右上角 <strong>「还原备份」</strong> 按钮即可一键复原所有配置。即使已经直接删除了 App，也可以随时在终端执行下方命令彻底解锁并清理保护壳：</p>
+            <div class="code-box">
+              <code id="cmd-uninstall">chflags nouchg ~/.local/bin/claude 2&gt;/dev/null; rm -f ~/.local/bin/claude</code>
+              <button class="copy-btn" data-copy="cmd-uninstall">复制</button>
+            </div>
+            <p style="font-size: 12px; color: var(--text-3);">所有历史配置备份均完整保存在 <code>~/.ai-hydra-guard-backups/</code>，可随时手动取回。</p>
+          </div>
         </div>
       </div>
     </section>
@@ -998,7 +1052,7 @@
     <div class="modal-card">
       <div class="modal-head">
         <div>
-          <div class="modal-status">✓ 已开始下载 <span id="modalVer">v2.5.0</span>（macOS 通用版）</div>
+          <div class="modal-status">✓ 已开始下载 <span id="modalVer">v2.6.0</span>（macOS 通用版）</div>
           <h3 id="modalTitle">首次打开只需 2 步放行</h3>
         </div>
         <button class="modal-close" id="modalCloseBtn" aria-label="关闭">×</button>
@@ -1028,7 +1082,7 @@
       </div>
 
       <div class="modal-foot">
-        <a class="modal-retry" id="modalManualLink" href="https://github.com/vihuela/macAiGuard/releases/download/v2.5.0/AIHydraGuard-v2.5.0-macOS-universal.zip">没自动开始下载？点此手动下载 ↗</a>
+        <a class="modal-retry" id="modalManualLink" href="https://github.com/vihuela/macAiGuard/releases/download/v2.6.0/AIHydraGuard-v2.6.0-macOS-universal.zip">没自动开始下载？点此手动下载 ↗</a>
         <button class="modal-ok" id="modalOkBtn">我知道了</button>
       </div>
     </div>
