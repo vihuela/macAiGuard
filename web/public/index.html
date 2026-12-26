@@ -7,12 +7,12 @@
   <meta name="description" content="原生 macOS 液态玻璃工具。纯本地运行、离线可检、默认仅检测不乱改配置，一站式完成 Clash 满血加强、GPT/Gemini/Claude 通用专线加固与 Claude 专属防封保护。" />
   <meta property="og:title" content="AI Hydra Guard · AI 九头蛇守卫" />
   <meta property="og:description" content="macOS 纯本地 AI 防降智与 Claude 防封体检工具：默认仅检测、一键配好、自动备份还原。" />
-  <meta property="og:image" content="/preview-v2.5.webp" />
+  <meta property="og:image" content="/preview-v2.7-routing.webp" />
   <meta property="og:type" content="website" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="AI Hydra Guard · AI 九头蛇守卫" />
-  <meta name="twitter:description" content="纯本地安全体检 + Clash 满血加强 + 原有 VPN 节点风控体检 + 全球合规独享住宅可选升级 + Claude 专属防封。" />
-  <meta name="twitter:image" content="/preview-v2.5.webp" />
+  <meta name="twitter:description" content="纯本地安全体检 + 动态 AI 分流拓扑面板 + Clash 满血加强 + 原有 VPN 节点风控体检 + 全球合规独享住宅可选升级。" />
+  <meta name="twitter:image" content="/preview-v2.7-routing.webp" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0%25' stop-color='%2364D2FF'/><stop offset='100%25' stop-color='%230A84FF'/></linearGradient></defs><rect width='64' height='64' rx='16' fill='%230B101B'/><path d='M32 10 L50 18 V33 C50 45 42 52 32 56 C22 52 14 45 14 33 V18 Z' fill='url(%23g)'/></svg>" />
   <style>
     :root {
@@ -215,7 +215,39 @@
       margin-bottom: 42px;
     }
 
-    /* Product Preview Showcase (exact 1250px CSS = 2500px 1:1 native Retina pixels on desktop!) */
+    /* Showcase View Switcher Pill */
+    .showcase-tabs {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      margin-bottom: 16px;
+    }
+    .showcase-tab {
+      cursor: pointer;
+      border: none;
+      padding: 7px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-2);
+      background: transparent;
+      transition: all 0.2s ease;
+    }
+    .showcase-tab:hover { color: #fff; }
+    .showcase-tab.active {
+      color: #fff;
+      font-weight: 600;
+      background: linear-gradient(180deg, rgba(255,255,255,0.22), rgba(255,255,255,0.08));
+      box-shadow: 0 4px 14px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.35);
+    }
+
+    /* Product Preview Showcase (exact 1240px CSS = 2480px 1:1 native Retina pixels on desktop!) */
     .showcase-outer {
       max-width: 1318px;
       margin: 0 auto 24px;
@@ -787,7 +819,7 @@
         <a href="#security">隐私与安全</a>
         <a href="https://github.com/vihuela/macAiGuard" target="_blank" rel="noopener">GitHub</a>
       </nav>
-      <a class="nav-cta" id="navDownload" href="https://github.com/vihuela/macAiGuard/releases/download/v2.6.1/AIHydraGuard-v2.6.1-macOS-universal.zip">下载 macOS 版</a>
+      <a class="nav-cta" id="navDownload" href="https://github.com/vihuela/macAiGuard/releases/download/v2.7.0/AIHydraGuard-v2.7.0-macOS-universal.zip">下载 macOS 版</a>
     </div>
   </header>
 
@@ -808,9 +840,9 @@
         </p>
 
         <div class="hero-actions">
-          <a class="btn-primary" id="heroDownload" href="https://github.com/vihuela/macAiGuard/releases/download/v2.6.1/AIHydraGuard-v2.6.1-macOS-universal.zip">
+          <a class="btn-primary" id="heroDownload" href="https://github.com/vihuela/macAiGuard/releases/download/v2.7.0/AIHydraGuard-v2.7.0-macOS-universal.zip">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            <span id="heroDownloadText">免费下载 macOS 通用版 (v2.6.1)</span>
+            <span id="heroDownloadText">免费下载 macOS 通用版 (v2.7.0)</span>
           </a>
           <a class="btn-secondary" href="https://github.com/vihuela/macAiGuard" target="_blank" rel="noopener">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55 0-.27-.01-1.17-.02-2.12-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.25.45-2.28 1.19-3.08-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a10.9 10.9 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.08 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14 0 1.55-.01 2.8-.01 3.18 0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
@@ -820,13 +852,18 @@
         <div class="hero-meta" id="heroMeta">
           支持 macOS 13.0+ · Apple Silicon (M1–M4) &amp; Intel Universal 双架构 · 零遥测 · 永久免费
         </div>
+
+        <div class="showcase-tabs" role="tablist" aria-label="切换实机预览界面">
+          <button class="showcase-tab active" data-shot="/preview-v2.7-checks.webp" data-alt="AI Hydra Guard v2.7 安全体检面板（22 项全部安全）">🛡️ 安全体检面板</button>
+          <button class="showcase-tab" data-shot="/preview-v2.7-routing.webp" data-alt="AI Hydra Guard v2.7 动态 AI 分流拓扑与域名面板">✨ AI 分流拓扑面板</button>
+        </div>
       </div>
 
       <div class="showcase-outer">
         <div class="showcase-wrap">
           <div class="showcase-glow"></div>
           <div class="showcase-frame" id="showcaseFrame" title="点击查看大图">
-            <img src="/preview-v2.5.webp?v=2" alt="AI Hydra Guard v2.5 大白话模式实机界面（Apple Liquid Glass）" width="2500" height="1610" />
+            <img id="showcaseImg" src="/preview-v2.7-checks.webp" alt="AI Hydra Guard v2.7 安全体检面板（22 项全部安全）" width="2480" height="1610" />
           </div>
         </div>
       </div>
@@ -890,7 +927,7 @@
               <li>无独享 IP 时自动排除香港/大陆节点并附带 <code>REJECT</code> 熔断；配独享 IP 后自动锁定 <strong>Fail-Closed</strong></li>
               <li>独享住宅出口支持全球合规地区并自动匹配国旗与时区，自动避开容易断连的 <code>HTTP:12323</code> 坑位</li>
               <li>拦截 AI QUIC（<code>UDP 443</code>）秒切 HTTP/2，同时<strong>按进程精准阻断浏览器/AI 的 STUN（<code>UDP 3478 / 19302</code>）防 WebRTC 泄露</strong>（100% 放行微信、飞书、腾讯会议与 Zoom）</li>
-              <li>每日自动校验并同步 MetaCubeX 官方 <code>.mrs</code> 规则集，双轨实测分流不烧住宅流量</li>
+              <li>每日自动校验并同步 MetaCubeX 官方 <code>.mrs</code> 规则集，并内置<strong>动态 AI 分流拓扑面板</strong>（点选任意 AI 渐进式展开全部域名、实时活跃连接呼吸指示 + 任意域名测去向）</li>
             </ul>
           </article>
 
@@ -992,9 +1029,9 @@
             <h3>🔒 为什么敢放心用？因为代码 100% 透明、零云端上传</h3>
             <p>AI Hydra Guard 纯 SwiftUI 原生编写、无任何第三方闭源 SDK。所有文件读写仅限本机 Clash 与 Claude 配置目录，写入前必先备份；完整源码公开在 GitHub，你也可以直接 <code>./build.sh</code> 在本机从源码编译。</p>
           </div>
-          <a class="btn-primary" id="bottomDownload" href="https://github.com/vihuela/macAiGuard/releases/download/v2.6.1/AIHydraGuard-v2.6.1-macOS-universal.zip">
+          <a class="btn-primary" id="bottomDownload" href="https://github.com/vihuela/macAiGuard/releases/download/v2.7.0/AIHydraGuard-v2.7.0-macOS-universal.zip">
             <span>立即下载</span>
-            <span id="bottomVersion">v2.6.1</span>
+            <span id="bottomVersion">v2.7.0</span>
           </a>
         </div>
 
@@ -1044,7 +1081,7 @@
 
   <!-- Full-Resolution Lightbox -->
   <div class="lightbox" id="lightbox" role="dialog" aria-label="高清预览图">
-    <img src="/preview-v2.5.webp?v=2" alt="AI Hydra Guard v2.5 原生 2x Retina 预览图" />
+    <img id="lightboxImg" src="/preview-v2.7-checks.webp" alt="AI Hydra Guard v2.7 原生 2x Retina 预览图" />
   </div>
 
   <!-- Post-Download First-Launch Guide Modal (Unsigned Open-Source macOS App) -->
@@ -1052,7 +1089,7 @@
     <div class="modal-card">
       <div class="modal-head">
         <div>
-          <div class="modal-status">✓ 已开始下载 <span id="modalVer">v2.6.1</span>（macOS 通用版）</div>
+          <div class="modal-status">✓ 已开始下载 <span id="modalVer">v2.7.0</span>（macOS 通用版）</div>
           <h3 id="modalTitle">首次打开只需 2 步放行</h3>
         </div>
         <button class="modal-close" id="modalCloseBtn" aria-label="关闭">×</button>
@@ -1082,7 +1119,7 @@
       </div>
 
       <div class="modal-foot">
-        <a class="modal-retry" id="modalManualLink" href="https://github.com/vihuela/macAiGuard/releases/download/v2.6.1/AIHydraGuard-v2.6.1-macOS-universal.zip">没自动开始下载？点此手动下载 ↗</a>
+        <a class="modal-retry" id="modalManualLink" href="https://github.com/vihuela/macAiGuard/releases/download/v2.7.0/AIHydraGuard-v2.7.0-macOS-universal.zip">没自动开始下载？点此手动下载 ↗</a>
         <button class="modal-ok" id="modalOkBtn">我知道了</button>
       </div>
     </div>
@@ -1116,6 +1153,19 @@
     document.getElementById('modalOkBtn')?.addEventListener('click', closeModal);
     modal?.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
     const lightbox = document.getElementById('lightbox');
+    const showcaseImg = document.getElementById('showcaseImg');
+    const lightboxImg = document.getElementById('lightboxImg');
+    document.querySelectorAll('.showcase-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.showcase-tab').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        if (showcaseImg) {
+          showcaseImg.src = btn.dataset.shot;
+          showcaseImg.alt = btn.dataset.alt || '';
+        }
+        if (lightboxImg) lightboxImg.src = btn.dataset.shot;
+      });
+    });
     document.getElementById('showcaseFrame')?.addEventListener('click', () => lightbox?.classList.add('open'));
     lightbox?.addEventListener('click', () => lightbox.classList.remove('open'));
     document.addEventListener('keydown', (e) => {

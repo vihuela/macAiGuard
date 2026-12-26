@@ -220,3 +220,121 @@ struct RuleSetOverview: Sendable {
         entries.contains { $0.state == .updateAvailable || $0.state == .missing }
     }
 }
+
+// MARK: - AI Routing Panel Models (v2.7)
+enum RightPaneTab: String, CaseIterable, Identifiable, Sendable {
+    case checks = "安全体检"
+    case routing = "AI 分流"
+    var id: String { rawValue }
+}
+
+enum AIProviderID: String, CaseIterable, Identifiable, Sendable {
+    case openai
+    case anthropic
+    case gemini
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .openai:    return "OpenAI · ChatGPT"
+        case .anthropic: return "Anthropic · Claude"
+        case .gemini:    return "Google · Gemini"
+        }
+    }
+
+    var shortName: String {
+        switch self {
+        case .openai:    return "ChatGPT"
+        case .anthropic: return "Claude"
+        case .gemini:    return "Gemini"
+        }
+    }
+
+    var plainSubtitle: String {
+        switch self {
+        case .openai:    return "ChatGPT / Codex / API"
+        case .anthropic: return "Claude 网页 / CLI / KYC"
+        case .gemini:    return "Gemini / AI Studio / AGY"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .openai:    return "bubble.left.and.text.bubble.right.fill"
+        case .anthropic: return "sparkles"
+        case .gemini:    return "wand.and.stars"
+        }
+    }
+
+    var accentColor: Color {
+        switch self {
+        case .openai:    return Color(red: 0.19, green: 0.82, blue: 0.55)   // Emerald
+        case .anthropic: return Color(red: 1.00, green: 0.65, blue: 0.20)   // Warm Amber
+        case .gemini:    return Color(red: 0.39, green: 0.82, blue: 1.00)   // Ice Cyan
+        }
+    }
+
+    var ruleSetKey: String {
+        switch self {
+        case .openai:    return "ai_openai"
+        case .anthropic: return "ai_anthropic"
+        case .gemini:    return "ai_gemini"
+        }
+    }
+
+    var listFilename: String {
+        switch self {
+        case .openai:    return "openai.list"
+        case .anthropic: return "anthropic.list"
+        case .gemini:    return "google-gemini.list"
+        }
+    }
+
+    var listURL: String {
+        "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/\(listFilename)"
+    }
+}
+
+struct AIRoutingTrack: Identifiable, Sendable {
+    let id: AIProviderID
+    let domains: [String]
+    let extraDomains: [String]
+    let ipCidrs: [String]
+    let processes: [String]
+    let activeHosts: Set<String>
+    let quicBlocked: Bool
+    let stunBlocked: Bool
+    let routeActive: Bool
+
+    var allDomains: [String] {
+        var seen = Set<String>()
+        var merged: [String] = []
+        for d in domains + extraDomains {
+            let clean = d.lowercased()
+            if !clean.isEmpty && seen.insert(clean).inserted {
+                merged.append(clean)
+            }
+        }
+        return merged
+    }
+}
+
+struct RoutingDashboardSnapshot: Sendable {
+    let tracks: [AIRoutingTrack]
+    let aiExitName: String
+    let aiExitIsDedicated: Bool
+    let aiExitFailClosed: Bool
+    let dailyExitName: String
+    let clashOnline: Bool
+    let totalActiveAIConns: Int
+    let updatedAt: String
+}
+
+struct DomainRouteProbeResult: Sendable {
+    let domain: String
+    let routeTitle: String
+    let exitTarget: String
+    let matchedRule: String
+    let accent: Color
+}

@@ -24,6 +24,13 @@ final class AppState: ObservableObject {
     @Published var backups: [String] = []
     @Published var filterMode: FilterMode = .all
     @Published var sidebarTab: SidebarTab = .overview
+    @Published var rightPaneTab: RightPaneTab = .checks
+    @Published var routingSnapshot: RoutingDashboardSnapshot? = nil
+    @Published var isLoadingRouting: Bool = false
+    @Published var selectedAI: AIProviderID? = nil
+    @Published var domainSearch: String = ""
+    @Published var quickProbeInput: String = ""
+    @Published var quickProbeResult: DomainRouteProbeResult? = nil
     @Published var isSetupConfigured: Bool = false
     @Published var displayMode: DisplayMode = .plain
 
@@ -165,10 +172,33 @@ final class AppState: ObservableObject {
         runFullScan()
         refreshRuleSetStatus()
         refreshVPNNodePurity()
+        refreshRoutingDashboard()
         if !detected.server.isEmpty {
             refreshIPPurity()
         }
         startBackgroundWatch()
+    }
+
+    func refreshRoutingDashboard() {
+        guard !isLoadingRouting else { return }
+        isLoadingRouting = true
+        let cfg = config
+        Task.detached {
+            let snap = SystemEngine.loadRoutingDashboard(config: cfg)
+            await MainActor.run {
+                withAnimation(.easeOut(duration: 0.22)) {
+                    self.routingSnapshot = snap
+                    self.isLoadingRouting = false
+                }
+            }
+        }
+    }
+
+    func runQuickDomainProbe() {
+        guard let snap = routingSnapshot else { return }
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+            quickProbeResult = SystemEngine.probeDomainRoute(quickProbeInput, snapshot: snap)
+        }
     }
 
     /// Lightweight 60s local-only watchdog (5ms unix socket + local port check, zero external network requests)

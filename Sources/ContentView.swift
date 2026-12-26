@@ -169,90 +169,92 @@ struct SpoilerValue: View {
     @State private var isHovered = false
 
     var body: some View {
-        ZStack(alignment: .leading) {
-            Text(text)
-                .font(font)
-                .foregroundColor(color)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .blur(radius: isRevealed ? 0 : 7.0)
-                .opacity(isRevealed ? 1 : 0.25)
+        Text(text)
+            .font(font)
+            .foregroundColor(color)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .blur(radius: isRevealed ? 0 : 7.0)
+            .opacity(isRevealed ? 1 : 0.25)
+            .padding(.horizontal, isRevealed ? 0 : 3)
+            .padding(.vertical, isRevealed ? 0 : 1)
+            .overlay {
+                TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: isRevealed)) { timeline in
+                    let t = timeline.date.timeIntervalSinceReferenceDate
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(.thinMaterial)
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color.white.opacity(isHovered ? 0.11 : 0.07))
 
-            TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: isRevealed)) { timeline in
-                let t = timeline.date.timeIntervalSinceReferenceDate
-                ZStack {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(.thinMaterial)
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(Color.white.opacity(isHovered ? 0.11 : 0.07))
+                        Canvas { ctx, size in
+                            guard size.width > 4 && size.height > 4 else { return }
 
-                    Canvas { ctx, size in
-                        guard size.width > 4 && size.height > 4 else { return }
-
-                        let dt = t.truncatingRemainder(dividingBy: 3600.0)
-                        let waveCycle = (dt * 0.42).truncatingRemainder(dividingBy: 1.8) - 0.4
-                        let waveX = CGFloat(waveCycle) * size.width
-                        let shimmerRect = CGRect(x: waveX - 24, y: 0, width: 48, height: size.height)
-                        ctx.fill(
-                            Path(shimmerRect),
-                            with: .linearGradient(
-                                Gradient(colors: [.clear, Color.white.opacity(0.16), .clear]),
-                                startPoint: CGPoint(x: shimmerRect.minX, y: 0),
-                                endPoint: CGPoint(x: shimmerRect.maxX, y: size.height)
+                            let dt = t.truncatingRemainder(dividingBy: 3600.0)
+                            let waveCycle = (dt * 0.42).truncatingRemainder(dividingBy: 1.8) - 0.4
+                            let waveX = CGFloat(waveCycle) * size.width
+                            let shimmerRect = CGRect(x: waveX - 24, y: 0, width: 48, height: size.height)
+                            ctx.fill(
+                                Path(shimmerRect),
+                                with: .linearGradient(
+                                    Gradient(colors: [.clear, Color.white.opacity(0.16), .clear]),
+                                    startPoint: CGPoint(x: shimmerRect.minX, y: 0),
+                                    endPoint: CGPoint(x: shimmerRect.maxX, y: size.height)
+                                )
                             )
-                        )
 
-                        let count = max(18, min(88, Int((size.width * size.height) / 34.0)))
-                        for i in 0..<count {
-                            let s1 = Double((i * 73 + 19) % 997) / 997.0
-                            let s2 = Double((i * 151 + 43) % 991) / 991.0
-                            let s3 = Double((i * 211 + 89) % 983) / 983.0
-                            let s4 = Double((i * 307 + 131) % 977) / 977.0
-                            let s5 = Double((i * 419 + 67) % 971) / 971.0
-                            let vx = (s4 - 0.5) * 12.0
-                            let vy = (s5 - 0.5) * 7.0
-                            let phase = s3 * Double.pi * 2.0
-                            let freq = 2.4 + s4 * 2.6
+                            let count = max(18, min(88, Int((size.width * size.height) / 34.0)))
+                            for i in 0..<count {
+                                let s1 = Double((i * 73 + 19) % 997) / 997.0
+                                let s2 = Double((i * 151 + 43) % 991) / 991.0
+                                let s3 = Double((i * 211 + 89) % 983) / 983.0
+                                let s4 = Double((i * 307 + 131) % 977) / 977.0
+                                let s5 = Double((i * 419 + 67) % 971) / 971.0
+                                let vx = (s4 - 0.5) * 12.0
+                                let vy = (s5 - 0.5) * 7.0
+                                let phase = s3 * Double.pi * 2.0
+                                let freq = 2.4 + s4 * 2.6
 
-                            let rawX = (s1 * Double(size.width) + vx * dt).truncatingRemainder(dividingBy: Double(size.width))
-                            let rawY = (s2 * Double(size.height) + vy * dt + sin(dt * 1.8 + phase) * 1.8).truncatingRemainder(dividingBy: Double(size.height))
-                            let px = CGFloat(rawX < 0 ? rawX + Double(size.width) : rawX)
-                            let py = CGFloat(rawY < 0 ? rawY + Double(size.height) : rawY)
+                                let rawX = (s1 * Double(size.width) + vx * dt).truncatingRemainder(dividingBy: Double(size.width))
+                                let rawY = (s2 * Double(size.height) + vy * dt + sin(dt * 1.8 + phase) * 1.8).truncatingRemainder(dividingBy: Double(size.height))
+                                let px = CGFloat(rawX < 0 ? rawX + Double(size.width) : rawX)
+                                let py = CGFloat(rawY < 0 ? rawY + Double(size.height) : rawY)
 
-                            let twinkle = 0.5 + 0.5 * sin(dt * freq + phase)
-                            let alpha = 0.22 + 0.72 * twinkle
-                            let radius = CGFloat(0.8 + 0.75 * twinkle)
+                                let twinkle = 0.5 + 0.5 * sin(dt * freq + phase)
+                                let alpha = 0.22 + 0.72 * twinkle
+                                let radius = CGFloat(0.8 + 0.75 * twinkle)
 
-                            let dotColor: Color = (i % 4 == 0)
-                                ? Color.white.opacity(alpha)
-                                : Color(red: 0.62, green: 0.86, blue: 1.0).opacity(alpha * 0.9)
+                                let dotColor: Color = (i % 4 == 0)
+                                    ? Color.white.opacity(alpha)
+                                    : Color(red: 0.62, green: 0.86, blue: 1.0).opacity(alpha * 0.9)
 
-                            let dotRect = CGRect(x: px - radius, y: py - radius, width: radius * 2, height: radius * 2)
-                            ctx.fill(Path(ellipseIn: dotRect), with: .color(dotColor))
+                                let dotRect = CGRect(x: px - radius, y: py - radius, width: radius * 2, height: radius * 2)
+                                ctx.fill(Path(ellipseIn: dotRect), with: .color(dotColor))
+                            }
                         }
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .stroke(Color.white.opacity(isHovered ? 0.34 : 0.16), lineWidth: 0.7)
+                    )
                 }
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .stroke(Color.white.opacity(isHovered ? 0.34 : 0.16), lineWidth: 0.7)
-                )
+                .scaleEffect(isRevealed ? 1.04 : 1.0)
+                .opacity(isRevealed ? 0.0 : 1.0)
+                .allowsHitTesting(!isRevealed)
             }
-            .scaleEffect(isRevealed ? 1.04 : 1.0)
-            .opacity(isRevealed ? 0.0 : 1.0)
-            .allowsHitTesting(!isRevealed)
-        }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
-                onTap()
+            .fixedSize(horizontal: false, vertical: true)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                    onTap()
+                }
             }
-        }
-        .onHover { h in
-            isHovered = h
-            if h { NSCursor.pointingHand.push() } else { NSCursor.pop() }
-        }
-        .help(isRevealed ? "点击重新隐藏" : "隐私打码中 · 点击散开查看")
+            .onHover { h in
+                isHovered = h
+                if h { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+            }
+            .help(isRevealed ? "点击重新隐藏" : "隐私打码中 · 点击散开查看")
     }
 }
 
@@ -510,6 +512,7 @@ struct ContentView: View {
                 state.runFullScan()
                 state.refreshRuleSetStatus()
                 state.refreshVPNNodePurity()
+                state.refreshRoutingDashboard()
                 if !state.config.server.isEmpty { state.refreshIPPurity() }
             }) {
                 HStack(spacing: 5) {
@@ -1456,16 +1459,30 @@ struct ContentView: View {
         .liquidGlass(cornerRadius: 15, tint: appleOrange, tintOpacity: state.kycShareActive ? 0.08 : 0.035, highlightOpacity: state.kycShareActive ? 0.36 : 0.22)
     }
 
-    // MARK: - Right Pane: Balanced 6-Card Liquid Glass Bento Grid (11 items left + 11 items right!)
+    // MARK: - Right Pane: Seamless Liquid Glass Switcher (安全体检 | AI 分流)
     private var rightGlassBentoPane: some View {
         VStack(spacing: 10) {
-            // Clean Minimal Filter Bar
+            // Clean Minimal Header Bar with Liquid Glass View Switcher
             HStack(spacing: 10) {
-                Text(state.isPlain ? "安全体检清单" : "全链路巡检")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.92))
+                LiquidGlassSegmentedControl(
+                    options: RightPaneTab.allCases,
+                    selection: $state.rightPaneTab,
+                    compact: true,
+                    label: { tab in
+                        if tab == .checks {
+                            return state.isPlain ? "安全体检" : "全链路巡检"
+                        }
+                        return state.isPlain ? "AI 分流" : "AI 分流拓扑"
+                    },
+                    onSelect: { tab in
+                        if tab == .routing {
+                            state.refreshRoutingDashboard()
+                        }
+                    }
+                )
+                .frame(width: 196)
 
-                if state.isScanning {
+                if state.rightPaneTab == .checks && state.isScanning {
                     HStack(spacing: 8) {
                         ZStack(alignment: .leading) {
                             Capsule().fill(Color.white.opacity(0.10)).frame(width: 110, height: 4.5)
@@ -1482,54 +1499,83 @@ struct ContentView: View {
 
                 Spacer()
 
-                LiquidGlassSegmentedControl(
-                    options: AppState.FilterMode.allCases,
-                    selection: $state.filterMode,
-                    label: { filterLabel($0) }
-                )
-                .frame(width: 268)
+                if state.rightPaneTab == .checks {
+                    LiquidGlassSegmentedControl(
+                        options: AppState.FilterMode.allCases,
+                        selection: $state.filterMode,
+                        label: { filterLabel($0) }
+                    )
+                    .frame(width: 268)
+                } else {
+                    Button(action: { state.refreshRoutingDashboard() }) {
+                        HStack(spacing: 5) {
+                            if state.isLoadingRouting {
+                                ProgressView().controlSize(.mini)
+                            } else {
+                                Image(systemName: "arrow.clockwise")
+                                    .font(.system(size: 11, weight: .medium))
+                            }
+                            Text("刷新分流实况")
+                                .font(.system(size: 11.5, weight: .medium))
+                        }
+                        .foregroundColor(.white.opacity(0.84))
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5.5)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(state.isLoadingRouting)
+                }
             }
             .padding(.horizontal, 4)
 
-            // 6 Serene Grouped Liquid Glass Cards in 2 Symmetrical Columns
-            ScrollView(showsIndicators: false) {
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(spacing: 12) {
-                        ForEach(leftColumnCategories) { cat in
-                            let catItems = state.filteredItems.filter { $0.category == cat }
-                            if !catItems.isEmpty {
-                                groupedGlassCategoryCard(cat, items: catItems)
+            if state.rightPaneTab == .routing {
+                RoutingPanelView(state: state)
+                    .transition(.opacity.combined(with: .scale(scale: 0.988)))
+            } else {
+                // 4 Serene Grouped Liquid Glass Cards in 2 Symmetrical Columns
+                ScrollView(showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 12) {
+                        VStack(spacing: 12) {
+                            ForEach(leftColumnCategories) { cat in
+                                let catItems = state.filteredItems.filter { $0.category == cat }
+                                if !catItems.isEmpty {
+                                    groupedGlassCategoryCard(cat, items: catItems)
+                                }
                             }
                         }
-                    }
-                    .frame(maxWidth: .infinity)
+                        .frame(maxWidth: .infinity)
 
-                    VStack(spacing: 12) {
-                        ForEach(rightColumnCategories) { cat in
-                            let catItems = state.filteredItems.filter { $0.category == cat }
-                            if !catItems.isEmpty {
-                                groupedGlassCategoryCard(cat, items: catItems)
+                        VStack(spacing: 12) {
+                            ForEach(rightColumnCategories) { cat in
+                                let catItems = state.filteredItems.filter { $0.category == cat }
+                                if !catItems.isEmpty {
+                                    groupedGlassCategoryCard(cat, items: catItems)
+                                }
                             }
                         }
+                        .frame(maxWidth: .infinity)
                     }
-                    .frame(maxWidth: .infinity)
-                }
-                .padding(.bottom, 6)
+                    .padding(.bottom, 6)
 
-                if state.filteredItems.isEmpty && !state.isScanning {
-                    VStack(spacing: 8) {
-                        Image(systemName: "checkmark.seal.fill")
-                            .font(.system(size: 34))
-                            .foregroundColor(appleGreen)
-                        Text(state.filterMode == .issues ? "全部通过，当前没有任何待处理项" : "暂无检查结果")
-                            .font(.system(size: 13.5, weight: .medium))
-                            .foregroundColor(.white.opacity(0.65))
+                    if state.filteredItems.isEmpty && !state.isScanning {
+                        VStack(spacing: 8) {
+                            Image(systemName: "checkmark.seal.fill")
+                                .font(.system(size: 34))
+                                .foregroundColor(appleGreen)
+                            Text(state.filterMode == .issues ? "全部通过，当前没有任何待处理项" : "暂无检查结果")
+                                .font(.system(size: 13.5, weight: .medium))
+                                .foregroundColor(.white.opacity(0.65))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 90)
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 90)
                 }
+                .transition(.opacity.combined(with: .scale(scale: 0.988)))
             }
         }
+        .animation(.easeOut(duration: 0.24), value: state.rightPaneTab)
     }
 
     // Unified Apple Settings-Style Liquid Glass Card for each Category
@@ -1698,7 +1744,7 @@ struct ContentView: View {
                 .lineLimit(1)
             Spacer()
 
-            Text("v2.6.1")
+            Text("v2.7")
                 .font(.system(size: 10.5, design: .monospaced))
                 .foregroundColor(.white.opacity(0.38))
 

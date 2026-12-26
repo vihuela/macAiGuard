@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import SwiftUI
 
 struct ShellResult: Sendable {
     let code: Int32
@@ -1734,5 +1735,319 @@ exec "\(realBin)" "$@"
 
     static func jsEscape(_ s: String) -> String {
         s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+    }
+
+    // MARK: - AI Routing Panel Data Loader & Live Domain Probe (v2.7)
+    static let listCacheDir = "\(backupRoot)/ruleset-lists"
+
+    static func builtInFallbackDomains(for provider: AIProviderID) -> [String] {
+        switch provider {
+        case .openai:
+            return ["openai.com", "chatgpt.com", "oaistatic.com", "oaiusercontent.com", "oaistatsig.com", "chat.com", "openai.org", "sora.com"]
+        case .anthropic:
+            return ["claude.ai", "anthropic.com", "claude.com", "clau.de", "claude.dev", "claude.app", "ant.dev"]
+        case .gemini:
+            return ["gemini.google.com", "aistudio.google.com", "generativelanguage.googleapis.com", "antigravity.google", "deepmind.google", "ai.google.dev", "ai.dev", "bard.google.com"]
+        }
+    }
+
+    static func parseDomainList(_ raw: String) -> [String] {
+        var seen = Set<String>()
+        var out: [String] = []
+        for line in raw.components(separatedBy: .newlines) {
+            var s = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            if s.isEmpty || s.hasPrefix("#") { continue }
+            if s.hasPrefix("+.") { s = String(s.dropFirst(2)) }
+            else if s.hasPrefix(".") { s = String(s.dropFirst(1)) }
+            s = s.lowercased()
+            if !s.isEmpty && seen.insert(s).inserted {
+                out.append(s)
+            }
+        }
+        return out
+    }
+
+    static func fetchOrReadDomainList(for provider: AIProviderID, clashPort: String) -> [String] {
+        let fm = FileManager.default
+        try? fm.createDirectory(atPath: listCacheDir, withIntermediateDirectories: true)
+        let cachePath = "\(listCacheDir)/\(provider.listFilename)"
+
+        // Use fresh local cache (< 12h) for instant snappy load; refresh in background or if stale
+        if let attr = try? fm.attributesOfItem(atPath: cachePath),
+           let mod = attr[.modificationDate] as? Date,
+           Date().timeIntervalSince(mod) < 43200,
+           let cached = try? String(contentsOfFile: cachePath, encoding: .utf8) {
+            let parsed = parseDomainList(cached)
+            if !parsed.isEmpty { return parsed }
+        }
+
+        let useProxy = isPortOpen("127.0.0.1", port: clashPort)
+        let proxyArgs = useProxy ? ["-x", "http://127.0.0.1:\(clashPort)"] : []
+        let r = run("/usr/bin/curl", ["-fsSL", "--max-time", "7"] + proxyArgs + [provider.listURL], timeout: 9)
+        if r.code == 0, !r.stdout.isEmpty {
+            let parsed = parseDomainList(r.stdout)
+            if !parsed.isEmpty {
+                try? r.stdout.write(toFile: cachePath, atomically: true, encoding: .utf8)
+                return parsed
+            }
+        }
+
+        if let cached = try? String(contentsOfFile: cachePath, encoding: .utf8) {
+            let parsed = parseDomainList(cached)
+            if !parsed.isEmpty { return parsed }
+        }
+        return builtInFallbackDomains(for: provider)
+    }
+
+    static func fetchLiveActiveHosts() -> (hostsByChain: [(host: String, chains: [String])], totalAI: Int) {
+        guard let ctl = findMihomoController() else { return ([], 0) }
+        var args = ["-sS", "--max-time", "3"]
+        let url: String
+        if let sock = ctl.unixSocket {
+            args += ["--unix-socket", sock]
+            url = "http://localhost/connections"
+        } else if let tcp = ctl.tcpAddress {
+            if let sec = ctl.secret, !sec.isEmpty { args += ["-H", "Authorization: Bearer \(sec)"] }
+            url = "http://\(tcp)/connections"
+        } else {
+            return ([], 0)
+        }
+        args.append(url)
+        let r = run("/usr/bin/curl", args, timeout: 4)
+        guard r.code == 0, let data = r.stdout.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let conns = obj["connections"] as? [[String: Any]] else {
+            return ([], 0)
+        }
+        var out: [(String, [String])] = []
+        var aiCount = 0
+        for c in conns {
+            let meta = (c["metadata"] as? [String: Any]) ?? [:]
+            let host = ((meta["host"] as? String) ?? "").lowercased()
+            let chains = (c["chains"] as? [String]) ?? []
+            if !host.isEmpty {
+                out.append((host, chains))
+            }
+            if chains.contains(where: { $0.contains("🤖 AI") || $0.contains("静态住宅") || $0.contains("IPRoyal") }) {
+                aiCount += 1
+            }
+        }
+        return (out, aiCount)
+    }
+
+    static func hostMatchesDomain(_ host: String, domain: String) -> Bool {
+        let h = host.lowercased()
+        let d = domain.lowercased()
+        return h == d || h.hasSuffix(".\(d)")
+    }
+
+    static func loadRoutingDashboard(config: ISPConfig) -> RoutingDashboardSnapshot {
+        let cPort = config.clashPort.isEmpty ? "7897" : config.clashPort
+        let clashOnline = isPortOpen("127.0.0.1", port: cPort)
+        let yamlTxt = (try? String(contentsOfFile: clashYamlPath, encoding: .utf8)) ?? ""
+        let scriptTxt = (try? String(contentsOfFile: scriptJsPath, encoding: .utf8)) ?? ""
+        let expectedIP = firstCapture(#""server"\s*:\s*"(\d+\.\d+\.\d+\.\d+)""#, in: scriptTxt) ?? config.server
+        let isDedicated = !expectedIP.isEmpty
+
+        // Parallel fetch of the 3 MetaCubeX .list domain files + live Clash connections
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var domainMap: [AIProviderID: [String]] = [:]
+        var activeData: (hostsByChain: [(host: String, chains: [String])], totalAI: Int) = ([], 0)
+
+        for p in AIProviderID.allCases {
+            group.enter()
+            DispatchQueue.global(qos: .userInitiated).async {
+                let list = fetchOrReadDomainList(for: p, clashPort: cPort)
+                lock.lock()
+                domainMap[p] = list
+                lock.unlock()
+                group.leave()
+            }
+        }
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let live = fetchLiveActiveHosts()
+            lock.lock()
+            activeData = live
+            lock.unlock()
+            group.leave()
+        }
+        group.wait()
+
+        // Inspect live Clash groups for AI exit & daily exit
+        let aiGrpBlk = firstCapture(#"(?m)^\s*-\s*name:\s*🤖 AI（GPT / Claude / Gemini）\n((?:[ \t]+.*\n)+?)(?=^\s*-\s*name:|\z)"#, in: yamlTxt) ?? ""
+        let aiProxies = allCaptures(#"(?m)^\s*-\s*(.+)$"#, in: aiGrpBlk).map { $0.trimmingCharacters(in: .whitespaces) }
+        let aiFailClosed = !aiProxies.isEmpty && aiProxies.contains("REJECT") && !aiProxies.contains("DIRECT")
+
+        var aiExitName = isDedicated ? dedicatedNodeName(for: config.countryCode) : "原有 VPN 节点"
+        var dailyExitName = "原有机场节点"
+        if let ctl = findMihomoController() {
+            var args = ["-sS", "--max-time", "3"]
+            let url: String
+            if let sock = ctl.unixSocket {
+                args += ["--unix-socket", sock]
+                url = "http://localhost/proxies"
+            } else if let tcp = ctl.tcpAddress {
+                if let sec = ctl.secret, !sec.isEmpty { args += ["-H", "Authorization: Bearer \(sec)"] }
+                url = "http://\(tcp)/proxies"
+            } else {
+                url = ""
+            }
+            if !url.isEmpty {
+                args.append(url)
+                let r = run("/usr/bin/curl", args, timeout: 4)
+                if r.code == 0, let data = r.stdout.data(using: .utf8),
+                   let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let proxies = root["proxies"] as? [String: [String: Any]] {
+                    func resolveLeaf(_ g: String) -> String? {
+                        guard let grp = proxies[g], var cur = grp["now"] as? String, !cur.isEmpty else { return nil }
+                        var seen: Set<String> = [g]
+                        while let nextObj = proxies[cur], let nextNow = nextObj["now"] as? String, !nextNow.isEmpty, !seen.contains(nextNow) {
+                            seen.insert(cur)
+                            cur = nextNow
+                        }
+                        return cur
+                    }
+                    if let aiNow = resolveLeaf("🤖 AI（GPT / Claude / Gemini）") {
+                        aiExitName = aiNow
+                    }
+                    for g in ["Proxies", "Proxy", "PROXY", "🚀 节点选择", "节点选择", "Final", "GLOBAL"] {
+                        if let dNow = resolveLeaf(g), dNow != "DIRECT" && dNow != "REJECT" {
+                            dailyExitName = dNow
+                            break
+                        }
+                    }
+                }
+            }
+        }
+
+        let stunOk = yamlTxt.contains("AND,((NETWORK,UDP),(DST-PORT,3478),(PROCESS-NAME-REGEX,")
+
+        var tracks: [AIRoutingTrack] = []
+        for p in AIProviderID.allCases {
+            let domains = domainMap[p] ?? builtInFallbackDomains(for: p)
+            let extraDomains: [String]
+            let ipCidrs: [String]
+            let processes: [String]
+            switch p {
+            case .openai:
+                extraDomains = ["openai-api.arkoselabs.com", "client-api.arkoselabs.com"].filter { yamlTxt.contains($0) }
+                ipCidrs = []
+                processes = ["ChatGPT", "Codex", "codex"].filter { yamlTxt.contains("PROCESS-NAME,\($0)") }
+            case .anthropic:
+                extraDomains = ["withpersona.com", "persona.com"].filter { yamlTxt.contains($0) }
+                ipCidrs = ["160.79.104.0/23", "153.61.224.0/22", "2607:6bc0::/48"].filter { yamlTxt.contains($0) }
+                processes = ["Claude", "Claude Helper", "claude"].filter { yamlTxt.contains("PROCESS-NAME,\($0)") }
+            case .gemini:
+                extraDomains = ["daily-cloudcode-pa.sandbox.googleapis.com", "autopush-cloudcode-pa.sandbox.googleapis.com"].filter { yamlTxt.contains($0) }
+                ipCidrs = []
+                processes = ["Gemini"].filter { yamlTxt.contains("PROCESS-NAME,\($0)") }
+            }
+
+            let merged = domains + extraDomains
+            var activeSet = Set<String>()
+            for item in activeData.hostsByChain {
+                if merged.contains(where: { hostMatchesDomain(item.host, domain: $0) }) {
+                    activeSet.insert(item.host)
+                }
+            }
+
+            let quicOk = yamlTxt.contains("AND,((NETWORK,UDP),(DST-PORT,443),(RULE-SET,\(p.ruleSetKey))),REJECT")
+            let routeActive = clashOnline && yamlTxt.contains("RULE-SET,\(p.ruleSetKey),")
+            tracks.append(AIRoutingTrack(
+                id: p,
+                domains: domains,
+                extraDomains: extraDomains,
+                ipCidrs: ipCidrs,
+                processes: processes,
+                activeHosts: activeSet,
+                quicBlocked: quicOk,
+                stunBlocked: stunOk,
+                routeActive: routeActive
+            ))
+        }
+
+        let df = DateFormatter()
+        df.dateFormat = "HH:mm:ss"
+        return RoutingDashboardSnapshot(
+            tracks: tracks,
+            aiExitName: aiExitName,
+            aiExitIsDedicated: isDedicated,
+            aiExitFailClosed: aiFailClosed,
+            dailyExitName: dailyExitName,
+            clashOnline: clashOnline,
+            totalActiveAIConns: activeData.totalAI,
+            updatedAt: df.string(from: Date())
+        )
+    }
+
+    static func probeDomainRoute(_ rawInput: String, snapshot: RoutingDashboardSnapshot) -> DomainRouteProbeResult? {
+        var host = rawInput.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if host.isEmpty { return nil }
+        if let range = host.range(of: "://") {
+            host = String(host[range.upperBound...])
+        }
+        if let slash = host.firstIndex(of: "/") {
+            host = String(host[..<slash])
+        }
+        if let colon = host.firstIndex(of: ":") {
+            host = String(host[..<colon])
+        }
+        guard !host.isEmpty else { return nil }
+
+        // 1. Local guard
+        if host == "localhost" || host.hasSuffix(".local") || host.hasPrefix("127.") || host.hasPrefix("192.168.") || host.hasPrefix("10.") {
+            return DomainRouteProbeResult(
+                domain: host,
+                routeTitle: "🏠 本地内网直连",
+                exitTarget: "DIRECT",
+                matchedRule: "本地回环 / 局域网保护规则",
+                accent: Color(red: 0.65, green: 0.72, blue: 0.84)
+            )
+        }
+
+        // 2. Match AI tracks (MetaCubeX + custom rules)
+        for track in snapshot.tracks {
+            if let hit = track.domains.first(where: { hostMatchesDomain(host, domain: $0) }) {
+                return DomainRouteProbeResult(
+                    domain: host,
+                    routeTitle: "🤖 AI 专线 · \(track.id.shortName)",
+                    exitTarget: snapshot.aiExitName,
+                    matchedRule: "MetaCubeX \(track.id.ruleSetKey).mrs（+\(hit)）",
+                    accent: track.id.accentColor
+                )
+            }
+            if let hit = track.extraDomains.first(where: { hostMatchesDomain(host, domain: $0) }) {
+                return DomainRouteProbeResult(
+                    domain: host,
+                    routeTitle: "🤖 AI 专线 · \(track.id.shortName) 兜底",
+                    exitTarget: snapshot.aiExitName,
+                    matchedRule: "本机 Script.js 兜底规则（\(hit)）",
+                    accent: track.id.accentColor
+                )
+            }
+        }
+
+        // 3. Common China direct suffixes
+        let cnDirect = [".cn", "baidu.com", "qq.com", "weixin.qq.com", "taobao.com", "tmall.com", "jd.com", "bilibili.com", "zhihu.com", "feishu.cn", "larkoffice.com", "aliyun.com", "163.com", "douyin.com"]
+        if cnDirect.contains(where: { $0.hasPrefix(".") ? host.hasSuffix($0) : hostMatchesDomain(host, domain: $0) }) {
+            return DomainRouteProbeResult(
+                domain: host,
+                routeTitle: "🇨🇳 国内直连（不走代理）",
+                exitTarget: "DIRECT",
+                matchedRule: "规则模式国内直连",
+                accent: Color(red: 0.19, green: 0.82, blue: 0.35)
+            )
+        }
+
+        // 4. Default overseas daily airport
+        return DomainRouteProbeResult(
+            domain: host,
+            routeTitle: "🌐 日常海外代理（不烧住宅流量）",
+            exitTarget: snapshot.dailyExitName,
+            matchedRule: "默认 Proxies / Final 分流",
+            accent: Color(red: 0.39, green: 0.82, blue: 1.0)
+        )
     }
 }

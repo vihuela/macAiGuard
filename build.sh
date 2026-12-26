@@ -44,9 +44,9 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>2.6.1</string>
+  <string>2.7.0</string>
   <key>CFBundleVersion</key>
-  <string>16</string>
+  <string>17</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>NSHighResolutionCapable</key>
@@ -64,6 +64,7 @@ SOURCES=(
   "$ROOT/Sources/PlainCopy.swift"
   "$ROOT/Sources/SystemEngine.swift"
   "$ROOT/Sources/AppState.swift"
+  "$ROOT/Sources/RoutingPanelView.swift"
   "$ROOT/Sources/ContentView.swift"
   "$ROOT/Sources/AIHydraGuardApp.swift"
 )
