@@ -39,7 +39,6 @@ enum CheckCategory: String, CaseIterable, Identifiable, Sendable {
     case clashBoost = "一、Clash 满血加强"
     case commonAI   = "二、GPT / Gemini / Claude 公共 AI 配置"
     case claudeOnly = "三、Claude 专属防封保护"
-    case others     = "四、其它（系统防漏与旧残留）"
 
     var id: String { rawValue }
 
@@ -48,7 +47,6 @@ enum CheckCategory: String, CaseIterable, Identifiable, Sendable {
         case .clashBoost: return "bolt.fill"
         case .commonAI:   return "shield.lefthalf.filled"
         case .claudeOnly: return "lock.shield.fill"
-        case .others:     return "wrench.and.screwdriver.fill"
         }
     }
 }
@@ -121,7 +119,7 @@ struct VPNNodeSnapshot: Sendable {
     let report: IPPurityReport
 }
 
-struct IPPurityReport: Sendable {
+struct IPPurityReport: Sendable, Codable {
     let ip: String
     let country: String
     let countryCode: String
@@ -296,6 +294,18 @@ enum AIProviderID: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+struct AIProbeVerdict: Sendable {
+    let label: String
+    let ok: Bool
+    let detail: String
+}
+
+struct AppUpdateInfo: Sendable {
+    let latestVersion: String
+    let releaseURL: String
+    let downloadURL: String
+}
+
 struct AIRoutingTrack: Identifiable, Sendable {
     let id: AIProviderID
     let domains: [String]
@@ -305,7 +315,9 @@ struct AIRoutingTrack: Identifiable, Sendable {
     let activeHosts: Set<String>
     let quicBlocked: Bool
     let stunBlocked: Bool
+    let iCloudRelayBlocked: Bool
     let routeActive: Bool
+    let probe: AIProbeVerdict?
 
     var allDomains: [String] {
         var seen = Set<String>()

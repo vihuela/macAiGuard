@@ -94,9 +94,17 @@ struct MenuBarDropdownView: View {
             state.runFullScan()
             state.refreshRuleSetStatus()
             state.refreshVPNNodePurity()
+            state.refreshRoutingDashboard()
             if !state.config.server.isEmpty { state.refreshIPPurity() }
         }
         .disabled(state.isScanning || state.isApplying)
+
+        if !state.backups.isEmpty {
+            Button("↩ 恢复上次配置备份…") {
+                state.requestRestoreBackupWithConfirmation()
+            }
+            .disabled(state.isApplying || state.isScanning)
+        }
 
         Divider()
 
@@ -104,6 +112,17 @@ struct MenuBarDropdownView: View {
             state.toggleTemporaryKYCShare(enable: !state.kycShareActive)
         }
         .disabled(state.isTogglingKYC)
+
+        if let upd = state.availableUpdate {
+            Button("🎉 下载新版本 \(upd.latestVersion) ↗") {
+                state.openURL("https://ai-hydra-guard.pages.dev/")
+            }
+        } else {
+            Button(state.isCheckingUpdate ? "正在检查更新..." : "检查新版本 (v\(SystemEngine.appVersion))") {
+                state.checkForUpdates(userInitiated: true)
+            }
+            .disabled(state.isCheckingUpdate)
+        }
 
         Divider()
 

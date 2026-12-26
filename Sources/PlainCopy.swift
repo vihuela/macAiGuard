@@ -17,7 +17,6 @@ enum PlainCopy {
         case .clashBoost: return "一、Clash 满血加强"
         case .commonAI:   return "二、GPT / Gemini / Claude 公共专线"
         case .claudeOnly: return "三、Claude 专属防封保护"
-        case .others:     return "四、其它（防偷跑与旧痕迹清理）"
         }
     }
 
@@ -127,8 +126,8 @@ enum PlainCopy {
         case "claude_settings_env":return "时区与网络环境干净、无第三方残留"
         case "claude_auth":        return "已登录官方正版 Claude 账号"
 
-        case "hygiene_keychain":   return "系统密码本无旧版桌面端痕迹残留"
-        case "hygiene_cache":      return "电脑无旧版桌面客户端缓存残留"
+        case "hygiene_keychain":   return "系统密码本无旧版 Claude 凭证残留"
+        case "hygiene_cache":      return "电脑无旧 Claude 残留、指纹及高危轮询软件"
         default:                   return item.title
         }
     }
@@ -151,15 +150,15 @@ enum PlainCopy {
         case "live_claude":
             return item.status == .pass
                 ? humanizeTrace(item.detail, prefix: "当前出口 ")
-                : "还没连上专属美国宽带，请点右侧刷新或检查专线"
+                : "还没连上合规海外专线，请点右侧刷新或检查节点"
         case "live_gpt":
             return item.status == .pass
                 ? humanizeTrace(item.detail, prefix: "当前出口 ")
-                : "还没连上专属美国宽带，请点右侧刷新或检查专线"
+                : "还没连上合规海外专线，请点右侧刷新或检查节点"
         case "live_daily":
             return item.status == .pass
                 ? humanizeTrace(item.detail, prefix: "日常出口 ")
-                : "日常流量可能误走了美国专线，请检查代理模式"
+                : "日常流量可能误走了独享专线，请检查代理模式"
         default: break
         }
 
@@ -183,10 +182,10 @@ enum PlainCopy {
             case "local_port_proxy":   return "本地通道畅通，系统代理已开启"
             case "claude_wrapper_path":return "没开代理会自动拦截，避免意外裸连"
             case "claude_wrapper_lock":return "已锁定防误删，官方升级不会冲掉保护"
-            case "claude_settings_env":return "已自动对齐美国时间，无旧中转干扰"
+            case "claude_settings_env":return "已自动对齐海外时区，无旧中转干扰"
             case "claude_auth":        return "官方正版账号已登录，状态正常"
             case "hygiene_keychain":   return "很干净，没有旧账号历史记录"
-            case "hygiene_cache":      return "很干净，没有旧缓存文件"
+            case "hygiene_cache":      return "很干净，无旧桌面缓存、旧指纹或高危轮询软件"
             default:                   return "状态正常"
             }
         }
@@ -219,7 +218,10 @@ enum PlainCopy {
         case "claude_settings_env":return "时区或代理参数不完整，点右侧一键修好"
         case "claude_auth":        return "尚未登录官方正版 Claude 账号"
         case "hygiene_keychain":   return "检测到旧版桌面端密码本残留，建议一键清理"
-        case "hygiene_cache":      return "检测到旧版桌面端缓存文件，建议一键清理"
+        case "hygiene_cache":
+            return item.detail.contains("高频额度轮询")
+                ? "检测到第三方高频额度轮询工具，容易触发 Claude 风控，建议退出停用"
+                : "检测到旧版桌面缓存 / 指纹或锁文件残留，建议一键清理"
         default:                   return item.detail
         }
     }
@@ -239,7 +241,7 @@ enum PlainCopy {
                 : "点右侧「一键配好」，自动帮你关闭容易泄密的设置。"
         case "clash_tun":          return "在代理软件里打开「TUN 虚拟网卡」开关，或点右侧「一键配好」升级速度更快的模式。"
         case "clash_perf":         return "点右侧「一键配好」，自动开启并发提速与防断线保活。"
-        case "script_exists":      return "切到左侧「填写 / 改专线」，粘贴你买到的美国静态住宅专线并点「一键配好」。"
+        case "script_exists":      return "切到左侧「填写 / 改专线」，可直接点「一键配好」（原有 VPN 或独享宽带均可）。"
         case "ai_fail_closed":     return "点右侧「一键配好」，确保专线断掉时直接拦截，绝不混用普通节点。"
         case "iproyal_socks5":     return "千万不要填 12323 端口（连 Claude/Gemini 会中断），点右侧一键改回稳定的 12324。"
         case "ai_quic":            return "点右侧「一键配好」，防止 AI 网页卡死，并精准阻断浏览器/AI 的 WebRTC 泄露（不影响微信/飞书/腾讯会议/Zoom）。"
@@ -248,13 +250,16 @@ enum PlainCopy {
         case "mac_ipv6":           return "点右侧「一键关闭」（系统可能会弹出开机密码框，输入即可）。"
         case "local_port_proxy":   return "打开 Clash Verge 软件，确认「系统代理」开关处于开启状态。"
         case "live_claude", "live_gpt":
-            return "实测还没走到你的美国专属宽带，请先确认代理软件是「规则模式」且专线没有过期，再点右侧刷新。"
-        case "live_daily":         return "刷普通网页也在用美国专线会浪费流量，请检查代理软件是不是误开了「全局模式」。"
+            return "实测还没走到你的合规海外专线，请先确认代理软件是「规则模式」且节点可用，再点右侧刷新。"
+        case "live_daily":         return "刷普通网页也在用独享专线会浪费流量，请检查代理软件是不是误开了「全局模式」。"
         case "claude_wrapper_path", "claude_wrapper_lock", "claude_settings_env":
-            return "点右侧「一键加锁」，自动给命令行工具套上防误连保护并对齐美国时区。"
+            return "点右侧「一键加锁」，自动给命令行工具套上防误连保护并对齐出口时区。"
         case "claude_auth":        return "首次登录请切到左侧「填写 / 改专线」，按底部指引在独立指纹浏览器中完成授权。"
         case "hygiene_keychain":   return "点右侧「一键清理」，安全清掉旧版软件痕迹，不会影响你现在登录的账号。"
-        case "hygiene_cache":      return "点右侧「清理缓存」，删除旧版桌面端遗留文件。"
+        case "hygiene_cache":
+            return item.detail.contains("高频额度轮询")
+                ? "建议退出第三方高频轮询 Claude 额度的软件，避免频繁刷 OAuth 触发风控。"
+                : "点右侧「清理缓存」，安全删除旧版桌面端缓存、旧设备指纹与死锁文件。"
         default:                   return item.guidance
         }
     }

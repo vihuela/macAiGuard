@@ -49,7 +49,6 @@ struct RoutingPanelView: View {
     @ObservedObject var state: AppState
     @State private var hoveredAI: AIProviderID? = nil
     @State private var copiedDomain: String? = nil
-    @State private var drawerVisible: Bool = false
 
     private let appleBlue   = Color(red: 0.04, green: 0.52, blue: 1.0)
     private let appleCyan   = Color(red: 0.39, green: 0.82, blue: 1.0)
@@ -335,7 +334,16 @@ struct RoutingPanelView: View {
                         Text("\(totalRules) 域名")
                             .font(.system(size: 10, weight: .medium, design: .monospaced))
                             .foregroundColor(track.id.accentColor.opacity(0.92))
-                        if !compact {
+                        if let probe = track.probe {
+                            Text(probe.label)
+                                .font(.system(size: 9.2, weight: .semibold))
+                                .foregroundColor(probe.ok ? appleGreen : appleOrange)
+                                .padding(.horizontal, 5.5)
+                                .padding(.vertical, 1.5)
+                                .background((probe.ok ? appleGreen : appleOrange).opacity(0.13), in: Capsule())
+                                .lineLimit(1)
+                                .help(probe.detail)
+                        } else if !compact {
                             Text("· \(track.id.plainSubtitle)")
                                 .font(.system(size: 10))
                                 .foregroundColor(.white.opacity(0.48))
@@ -377,7 +385,7 @@ struct RoutingPanelView: View {
         .buttonStyle(.plain)
         .onHover { h in
             hoveredAI = h ? track.id : (hoveredAI == track.id ? nil : hoveredAI)
-            if h { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+            if h { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() }
         }
         .help(isSelected ? "再次点击收起域名列表" : "点击展开查看 \(track.id.shortName) 的全部 \(totalRules) 个分流域名与兜底规则")
     }
@@ -750,6 +758,9 @@ struct RoutingPanelView: View {
                 if track.stunBlocked {
                     ruleMetaTag("WebRTC 精准防漏", color: appleGreen)
                 }
+                if track.iCloudRelayBlocked {
+                    ruleMetaTag("iCloud 中转已拦", color: appleCyan)
+                }
                 Spacer(minLength: 0)
             }
         }
@@ -861,7 +872,7 @@ struct DomainPillView: View {
         .buttonStyle(.plain)
         .onHover { h in
             withAnimation(.easeOut(duration: 0.10)) { hovered = h }
-            if h { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+            if h { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() }
         }
         .onAppear {
             let delay = Double(delayIndex) * 0.018 // 18ms micro-cascade (<220ms total budget!)

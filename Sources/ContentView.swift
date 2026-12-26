@@ -252,7 +252,7 @@ struct SpoilerValue: View {
             }
             .onHover { h in
                 isHovered = h
-                if h { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+                if h { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() }
             }
             .help(isRevealed ? "点击重新隐藏" : "隐私打码中 · 点击散开查看")
     }
@@ -270,9 +270,7 @@ struct ContentView: View {
     private let appleRed = Color(red: 1.0, green: 0.27, blue: 0.23)       // #FF453A
     private let appleOrange = Color(red: 1.0, green: 0.62, blue: 0.04)    // #FF9F0A
 
-    // Balanced 11 + 11 two-column 4-card Bento quad (5+6 left, 7+4 right)
-    private let leftColumnCategories: [CheckCategory] = [.clashBoost, .claudeOnly]
-    private let rightColumnCategories: [CheckCategory] = [.commonAI, .others]
+    // 3-Pillar Balanced Bento (Top Row: 7 Clash + 7 Common AI; Bottom Full-Width Card: 8 Claude-Only in 4+4)
     private let iproyalInviteURL = "https://iproyal.cn/?r=1895724"
 
     var body: some View {
@@ -534,20 +532,6 @@ struct ContentView: View {
             }
             .buttonStyle(.plain)
             .disabled(state.isScanning || state.isApplying)
-
-            if !state.backups.isEmpty {
-                Button(action: { state.restoreBackup() }) {
-                    Image(systemName: "arrow.uturn.backward")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(.white.opacity(0.82))
-                        .padding(7)
-                        .background(.ultraThinMaterial, in: Circle())
-                        .overlay(Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75))
-                }
-                .buttonStyle(.plain)
-                .disabled(state.isApplying)
-                .help("还原最近一次配置备份（\(state.backups.first ?? "")）")
-            }
         }
         .padding(.horizontal, 18)
         .padding(.top, 14)
@@ -612,9 +596,9 @@ struct ContentView: View {
 
                 Button(action: {
                     if state.ipPanelTab == .dedicated {
-                        state.refreshIPPurity()
+                        state.refreshIPPurity(forceRefresh: true)
                     } else {
-                        state.refreshVPNNodePurity()
+                        state.refreshVPNNodePurity(forceRefresh: true)
                     }
                 }) {
                     let loading = (state.ipPanelTab == .dedicated) ? state.isLoadingIP : state.isLoadingVPN
@@ -1144,7 +1128,7 @@ struct ContentView: View {
                             .controlSize(.small)
                             .font(.system(size: 12, design: .monospaced))
                     }
-                    Button(state.isPlain ? "测干净度" : "测纯净度") { state.refreshIPPurity() }
+                    Button(state.isPlain ? "测干净度" : "测纯净度") { state.refreshIPPurity(forceRefresh: true) }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                 }
@@ -1271,9 +1255,28 @@ struct ContentView: View {
             .disabled(state.isApplying || state.config.hasPartialISPInput || (state.config.isISPComplete && state.config.port.trimmingCharacters(in: .whitespaces) == "12323"))
             .opacity((state.isApplying || state.config.hasPartialISPInput || (state.config.isISPComplete && state.config.port.trimmingCharacters(in: .whitespaces) == "12323")) ? 0.45 : 1)
 
-            Text(state.isPlain ? "独享 IP 可留空：直接点上方按钮即可开启全部满血与防封功能；写前会自动备份。" : "独享 IP 可留空（直接以原有 VPN 模式加固）；写入前自动备份至 ~/.ai-hydra-guard-backups/。")
-                .font(.system(size: 10))
-                .foregroundColor(.white.opacity(0.45))
+            HStack(spacing: 6) {
+                Text(state.isPlain ? "独享 IP 可留空：直接点上方即可启用满血与防封；写前自动备份。" : "独享 IP 可留空（原有 VPN 模式）；写入前自动备份。")
+                    .font(.system(size: 10))
+                    .foregroundColor(.white.opacity(0.45))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 4)
+                if let latest = state.backups.first {
+                    Button(action: { state.requestRestoreBackupWithConfirmation() }) {
+                        HStack(spacing: 3) {
+                            Image(systemName: "arrow.uturn.backward")
+                                .font(.system(size: 9, weight: .semibold))
+                            Text("恢复备份…")
+                                .font(.system(size: 10, weight: .medium))
+                        }
+                        .foregroundColor(appleCyan.opacity(0.88))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(state.isApplying || state.isScanning)
+                    .help("还原最近一次配置备份（\(SystemEngine.formatBackupStamp(latest))，会弹窗二次确认）")
+                }
+            }
         }
         .padding(11)
         .liquidGlass(cornerRadius: 15)
@@ -1289,7 +1292,7 @@ struct ContentView: View {
 
             if state.isPlain {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("① 网页版：用独立指纹浏览器（RoxyBrowser）填代理 127.0.0.1:\(state.config.clashPort)、美国时区、关定位，在里面登 Claude/绑卡。")
+                    Text("① 网页版：用独立指纹浏览器（RoxyBrowser）填代理 127.0.0.1:\(state.config.clashPort)、\(PlainCopy.friendlyTimezone(state.config.timezone))、关定位，在里面登 Claude/绑卡。")
                     Text("② 命令行（可选）：终端跑下方命令，把网址粘进指纹浏览器点同意：")
                 }
                 .font(.system(size: 10.3))
@@ -1534,28 +1537,30 @@ struct ContentView: View {
                 RoutingPanelView(state: state)
                     .transition(.opacity.combined(with: .scale(scale: 0.988)))
             } else {
-                // 4 Serene Grouped Liquid Glass Cards in 2 Symmetrical Columns
+                // 3-Pillar Symmetrical Bento: Top 7+7 Equal-Height Row + Bottom Full-Width 4+4 Claude Shield Card
                 ScrollView(showsIndicators: false) {
-                    HStack(alignment: .top, spacing: 12) {
-                        VStack(spacing: 12) {
-                            ForEach(leftColumnCategories) { cat in
-                                let catItems = state.filteredItems.filter { $0.category == cat }
-                                if !catItems.isEmpty {
-                                    groupedGlassCategoryCard(cat, items: catItems)
-                                }
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
+                    let clashItems = state.filteredItems.filter { $0.category == .clashBoost }
+                    let commonItems = state.filteredItems.filter { $0.category == .commonAI }
+                    let claudeItems = state.filteredItems.filter { $0.category == .claudeOnly }
 
-                        VStack(spacing: 12) {
-                            ForEach(rightColumnCategories) { cat in
-                                let catItems = state.filteredItems.filter { $0.category == cat }
-                                if !catItems.isEmpty {
-                                    groupedGlassCategoryCard(cat, items: catItems)
+                    VStack(spacing: 12) {
+                        if !clashItems.isEmpty || !commonItems.isEmpty {
+                            HStack(alignment: .top, spacing: 12) {
+                                if !clashItems.isEmpty {
+                                    groupedGlassCategoryCard(.clashBoost, items: clashItems)
+                                        .frame(maxWidth: .infinity)
+                                }
+                                if !commonItems.isEmpty {
+                                    groupedGlassCategoryCard(.commonAI, items: commonItems)
+                                        .frame(maxWidth: .infinity)
                                 }
                             }
                         }
-                        .frame(maxWidth: .infinity)
+
+                        if !claudeItems.isEmpty {
+                            groupedGlassCategoryCard(.claudeOnly, items: claudeItems, twoColumns: claudeItems.count > 2)
+                                .frame(maxWidth: .infinity)
+                        }
                     }
                     .padding(.bottom, 6)
 
@@ -1579,7 +1584,7 @@ struct ContentView: View {
     }
 
     // Unified Apple Settings-Style Liquid Glass Card for each Category
-    private func groupedGlassCategoryCard(_ category: CheckCategory, items: [CheckItem]) -> some View {
+    private func groupedGlassCategoryCard(_ category: CheckCategory, items: [CheckItem], twoColumns: Bool = false) -> some View {
         let total = items.count
         let doneCount = items.filter { $0.status != .checking }.count
         let passedInCat = items.filter { $0.status == .pass }.count
@@ -1630,19 +1635,58 @@ struct ContentView: View {
 
             Rectangle().fill(Color.white.opacity(0.07)).frame(height: 0.75)
 
-            // Clean Hairline-Separated Rows (NO noisy 22 repeating boxes or "通过" pills!)
-            VStack(spacing: 0) {
-                ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
-                    if idx > 0 {
-                        Rectangle()
-                            .fill(Color.white.opacity(0.055))
-                            .frame(height: 0.6)
-                            .padding(.leading, 36)
+            // Clean Hairline-Separated Rows (optional 2-column grid for full-width Claude Shield card)
+            if twoColumns {
+                let mid = (items.count + 1) / 2
+                let leftSlice = Array(items.prefix(mid))
+                let rightSlice = Array(items.dropFirst(mid))
+                HStack(alignment: .top, spacing: 0) {
+                    VStack(spacing: 0) {
+                        ForEach(Array(leftSlice.enumerated()), id: \.element.id) { idx, item in
+                            if idx > 0 {
+                                Rectangle()
+                                    .fill(Color.white.opacity(0.055))
+                                    .frame(height: 0.6)
+                                    .padding(.leading, 36)
+                            }
+                            cleanCheckRow(item)
+                        }
                     }
-                    cleanCheckRow(item)
+                    .frame(maxWidth: .infinity, alignment: .top)
+
+                    Rectangle()
+                        .fill(Color.white.opacity(0.07))
+                        .frame(width: 0.7)
+                        .padding(.vertical, 6)
+
+                    VStack(spacing: 0) {
+                        ForEach(Array(rightSlice.enumerated()), id: \.element.id) { idx, item in
+                            if idx > 0 {
+                                Rectangle()
+                                    .fill(Color.white.opacity(0.055))
+                                    .frame(height: 0.6)
+                                    .padding(.leading, 36)
+                            }
+                            cleanCheckRow(item)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .top)
                 }
+                .padding(.vertical, 3)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
+                        if idx > 0 {
+                            Rectangle()
+                                .fill(Color.white.opacity(0.055))
+                                .frame(height: 0.6)
+                                .padding(.leading, 36)
+                        }
+                        cleanCheckRow(item)
+                    }
+                }
+                .padding(.vertical, 3)
             }
-            .padding(.vertical, 3)
         }
         .liquidGlass(cornerRadius: 16, tint: cardTint, tintOpacity: cardTintOpacity, highlightOpacity: isActiveCat ? 0.34 : 0.20, shadowRadius: 10)
     }
@@ -1744,9 +1788,28 @@ struct ContentView: View {
                 .lineLimit(1)
             Spacer()
 
-            Text("v2.7")
-                .font(.system(size: 10.5, design: .monospaced))
-                .foregroundColor(.white.opacity(0.38))
+            if let upd = state.availableUpdate {
+                Button(action: { state.openURL("https://ai-hydra-guard.pages.dev/") }) {
+                    HStack(spacing: 4) {
+                        Circle().fill(appleBlue).frame(width: 5.5, height: 5.5)
+                        Text("有新版 \(upd.latestVersion)")
+                            .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: 8.5, weight: .bold))
+                    }
+                    .foregroundColor(appleCyan)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(appleBlue.opacity(0.16), in: Capsule())
+                    .overlay(Capsule().strokeBorder(appleCyan.opacity(0.45), lineWidth: 0.7))
+                }
+                .buttonStyle(.plain)
+                .help("发现新版本 \(upd.latestVersion)（当前 v\(SystemEngine.appVersion)），点击前往官网下载更新")
+            } else {
+                Text("v2.8")
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.38))
+            }
 
             // Specular Liquid Glass Clickable X Badge
             Button(action: { state.openURL("https://x.com/hey_matcha404") }) {
@@ -1786,7 +1849,7 @@ struct ContentView: View {
             .buttonStyle(.plain)
             .onHover { hovering in
                 hoverXBadge = hovering
-                if hovering { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+                if hovering { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() }
             }
             .help("点击打开抹茶拿铁的 X 主页 (https://x.com/hey_matcha404)")
         }

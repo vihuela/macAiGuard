@@ -49,6 +49,8 @@ final class AppState: ObservableObject {
     @Published var macHotspotIP: String = ""
     @Published var liveClashPortOnline: Bool = true
     @Published var liveClashMode: String = "rule"
+    @Published var availableUpdate: AppUpdateInfo? = nil
+    @Published var isCheckingUpdate: Bool = false
     private var didBootstrap: Bool = false
     private var watchTimer: Timer?
 
@@ -174,9 +176,44 @@ final class AppState: ObservableObject {
         refreshVPNNodePurity()
         refreshRoutingDashboard()
         if !detected.server.isEmpty {
-            refreshIPPurity()
+            refreshIPPurity(forceRefresh: false)
         }
         startBackgroundWatch()
+        // Silent non-blocking update check after initial scan settles
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+            self?.checkForUpdates(userInitiated: false)
+        }
+    }
+
+    func checkForUpdates(userInitiated: Bool) {
+        guard !isCheckingUpdate else { return }
+        isCheckingUpdate = true
+        let cPort = config.clashPort.isEmpty ? "7897" : config.clashPort
+        if userInitiated {
+            setBanner("正在检查 GitHub 最新版本...", isError: false)
+        }
+        Task.detached {
+            let res = SystemEngine.checkLatestGitHubRelease(clashPort: cPort)
+            await MainActor.run {
+                self.isCheckingUpdate = false
+                switch res {
+                case .available(let upd):
+                    self.availableUpdate = upd
+                    if userInitiated {
+                        self.setBanner("发现新版本 \(upd.latestVersion)，已为你打开更新页面。", isError: false)
+                        self.openURL("https://ai-hydra-guard.pages.dev/")
+                    }
+                case .upToDate:
+                    if userInitiated {
+                        self.setBanner("当前已是最新版本（v\(SystemEngine.appVersion)）", isError: false)
+                    }
+                case .failed:
+                    if userInitiated {
+                        self.setBanner("无法连接 GitHub 检查更新，请稍后再试。", isError: true)
+                    }
+                }
+            }
+        }
     }
 
     func refreshRoutingDashboard() {
@@ -226,12 +263,12 @@ final class AppState: ObservableObject {
         }
     }
 
-    func refreshVPNNodePurity() {
+    func refreshVPNNodePurity(forceRefresh: Bool = false) {
         guard !isLoadingVPN else { return }
         isLoadingVPN = true
         let cPort = config.clashPort
         Task.detached {
-            let res = SystemEngine.fetchCurrentVPNNodeReport(clashPort: cPort)
+            let res = SystemEngine.fetchCurrentVPNNodeReport(clashPort: cPort, forceRefresh: forceRefresh)
             await MainActor.run {
                 self.isLoadingVPN = false
                 if case .success(let snap) = res {
@@ -302,7 +339,7 @@ final class AppState: ObservableObject {
         refreshIPPurity()
     }
 
-    func refreshIPPurity() {
+    func refreshIPPurity(forceRefresh: Bool = false) {
         let ip = config.server.trimmingCharacters(in: .whitespacesAndNewlines)
         let cPort = config.clashPort
         guard !ip.isEmpty else {
@@ -311,7 +348,7 @@ final class AppState: ObservableObject {
         }
         isLoadingIP = true
         Task.detached {
-            let res = SystemEngine.fetchIPPurityReport(ip, clashPort: cPort)
+            let res = SystemEngine.fetchIPPurityReport(ip, clashPort: cPort, forceRefresh: forceRefresh)
             await MainActor.run {
                 self.isLoadingIP = false
                 switch res {
@@ -347,7 +384,7 @@ final class AppState: ObservableObject {
         self.scanCompletedCount = 0
         self.scanTotalCount = placeholders.count
         self.activeScanCategory = .clashBoost
-        setBanner(isPlain ? "正在帮你逐项安全体检（0/\(placeholders.count)）..." : "正在逐项巡检 4 大模块（0/\(placeholders.count)）...", isError: false)
+        setBanner(isPlain ? "正在帮你逐项安全体检（0/\(placeholders.count)）..." : "正在逐项巡检 3 大模块（0/\(placeholders.count)）...", isError: false)
         let currentCfg = config
 
         Task.detached {
@@ -477,6 +514,7 @@ final class AppState: ObservableObject {
                 }
                 if self.config.isISPComplete { self.refreshIPPurity() }
                 self.refreshVPNNodePurity()
+                self.refreshRoutingDashboard()
                 self.setBanner(
                     self.isPlain
                         ? (fails == 0 ? "一键配置完成：全部项目已就绪，可以放心使用 AI！" : "配置完成，还有 \(fails) 项需要注意，可看右侧提示处理。")
@@ -544,6 +582,9 @@ final class AppState: ObservableObject {
                 if action == .applyClashConfig, case .success = result {
                     self.isSetupConfigured = true
                 }
+                if action == .applyClashConfig || action == .reloadClash || action == .syncMetaCubeX {
+                    self.refreshRoutingDashboard()
+                }
                 self.backups = bks
                 self.kycShareActive = liveAllowLan
                 self.macWifiIP = lanIPs.wifiIP ?? ""
@@ -557,6 +598,37 @@ final class AppState: ObservableObject {
         }
     }
 
+    func requestRestoreBackupWithConfirmation() {
+        guard !isApplying && !isScanning else { return }
+        let currentBackups = SystemEngine.listBackups()
+        self.backups = currentBackups
+        guard let latest = currentBackups.first else {
+            setBanner("当前没有可还原的历史配置备份", isError: false)
+            return
+        }
+        let files = SystemEngine.backupFiles(for: latest)
+        let formattedTime = SystemEngine.formatBackupStamp(latest)
+
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = isPlain ? "确认恢复到上次配置备份？" : "确认还原历史配置备份？"
+        alert.informativeText = """
+        备份时间：\(formattedTime)
+        将覆盖恢复的文件：\(files.joined(separator: "、"))
+
+        恢复后会自动重载 Clash Verge 并重新体检。如果当前配置运行正常，点「取消」即可。
+        """
+        alert.addButton(withTitle: "取消")
+        let restoreBtn = alert.addButton(withTitle: "确认还原")
+        if #available(macOS 11.0, *) {
+            restoreBtn.hasDestructiveAction = true
+        }
+        if alert.runModal() == .alertSecondButtonReturn {
+            restoreBackup()
+        }
+    }
+
     func restoreBackup() {
         guard !isApplying && !isScanning else { return }
         isApplying = true
@@ -566,14 +638,17 @@ final class AppState: ObservableObject {
             let res = SystemEngine.restoreLatestBackup()
             _ = SystemEngine.reloadClashVerge(clashPort: cPort)
             let detected = SystemEngine.detectCurrentConfig()
+            let scriptTxt = (try? String(contentsOfFile: SystemEngine.scriptJsPath, encoding: .utf8)) ?? ""
+            let hasDeployedGuard = detected.isISPComplete || scriptTxt.contains("AI Hydra Guard") || scriptTxt.contains("🤖 AI（GPT / Claude / Gemini）")
             let scanned = SystemEngine.runAllChecks(config: detected)
             let ruleOv = SystemEngine.checkMetaCubeXRemote(clashPort: detected.clashPort)
             let liveAllowLan = SystemEngine.getLiveAllowLan() ?? false
             let lanIPs = SystemEngine.detectMacLanIPs()
             await MainActor.run {
                 self.config = detected
-                self.isSetupConfigured = detected.isISPComplete
-                self.sidebarTab = detected.isISPComplete ? .overview : .setup
+                self.isSetupConfigured = hasDeployedGuard
+                self.sidebarTab = hasDeployedGuard ? .overview : .setup
+                self.ipPanelTab = detected.isISPComplete ? .dedicated : .currentVPN
                 self.items = scanned
                 self.scanCompletedCount = scanned.count
                 self.scanTotalCount = scanned.count
@@ -583,6 +658,8 @@ final class AppState: ObservableObject {
                 self.macHotspotIP = lanIPs.hotspotIP ?? ""
                 self.isApplying = false
                 if !detected.server.isEmpty { self.refreshIPPurity() }
+                self.refreshVPNNodePurity()
+                self.refreshRoutingDashboard()
                 switch res {
                 case .success(let msg): self.setBanner(msg, isError: false)
                 case .failure(let err): self.setBanner(err.localizedDescription, isError: true)
