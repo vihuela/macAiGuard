@@ -9,7 +9,7 @@ struct ShellResult: Sendable {
 }
 
 enum SystemEngine {
-    static let appVersion = "2.8.0"
+    static let appVersion = "2.8.1"
     static let homeDir = FileManager.default.homeDirectoryForCurrentUser.path
     static let clashDir = "\(homeDir)/Library/Application Support/io.github.clash-verge-rev.clash-verge-rev"
     static let clashYamlPath = "\(clashDir)/clash-verge.yaml"
@@ -746,10 +746,12 @@ enum SystemEngine {
             emit(CheckItem(
                 id: "claude_settings_env",
                 category: .claudeOnly,
-                title: "内层 ~/.claude/settings.json 环境变量完好且无中转残留",
-                status: settingsRes.ok ? .pass : .fail,
+                title: "内层 ~/.claude/settings.json 防漏与隐私环境变量完好",
+                status: settingsRes.status,
                 detail: settingsRes.detail,
-                guidance: "确保包含 TZ、LANG、\(cPort) 代理与 NO_PROXY，且清理残留的 ANTHROPIC_BASE_URL / AUTH_TOKEN。",
+                guidance: settingsRes.status == .warn
+                    ? "基础 6 项防漏已就绪，点右侧「部署硬熔断」一键补齐 LC_ALL=en_US.UTF-8、DISABLE_TELEMETRY=1 与 DISABLE_ERROR_REPORTING=1（官方隐私开关，不影响自动更新）。"
+                    : "确保包含 TZ、LANG/LC_ALL、\(cPort) 代理、NO_PROXY 与官方隐私开关，且清理残留的 ANTHROPIC_BASE_URL / AUTH_TOKEN。",
                 fixAction: .applyClaudeGuard
             ))
 
@@ -857,11 +859,11 @@ enum SystemEngine {
         return (inYaml && filesOk, sizes.joined(separator: " · "))
     }
 
-    static func checkSettingsJson(clashPort: String, expectedTZ: String) -> (ok: Bool, detail: String) {
+    static func checkSettingsJson(clashPort: String, expectedTZ: String) -> (status: CheckStatus, detail: String) {
         guard let data = FileManager.default.contents(atPath: settingsJsonPath),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let env = obj["env"] as? [String: Any] else {
-            return (false, "未找到 ~/.claude/settings.json 或未配置 env")
+            return (.fail, "未找到 ~/.claude/settings.json 或未配置 env")
         }
         let proxyURL = "http://127.0.0.1:\(clashPort)"
         let required: [String: String] = [
@@ -871,20 +873,28 @@ enum SystemEngine {
             "HTTPS_PROXY": proxyURL,
             "ALL_PROXY": proxyURL
         ]
-        var missing: [String] = []
+        var missingCore: [String] = []
         for (k, v) in required {
-            if (env[k] as? String) != v { missing.append(k) }
+            if (env[k] as? String) != v { missingCore.append(k) }
         }
         let noProxyVal = (env["NO_PROXY"] as? String) ?? ""
         if !noProxyVal.contains("127.0.0.1") || !noProxyVal.contains("localhost") {
-            missing.append("NO_PROXY")
+            missingCore.append("NO_PROXY")
         }
         let hasRelay = env["ANTHROPIC_BASE_URL"] != nil || env["ANTHROPIC_AUTH_TOKEN"] != nil
-        if hasRelay { missing.append("含中转站残留") }
-        if missing.isEmpty {
-            return (true, "6 项防漏变量完好（TZ=\(expectedTZ) · 代理 :\(clashPort) · 无中转残留）")
+        if hasRelay { missingCore.append("含中转站残留") }
+        if !missingCore.isEmpty {
+            return (.fail, "异常/缺失项: \(missingCore.joined(separator: ", "))")
         }
-        return (false, "异常/缺失项: \(missing.joined(separator: ", "))")
+
+        var missingExtra: [String] = []
+        if (env["LC_ALL"] as? String) != "en_US.UTF-8" { missingExtra.append("LC_ALL") }
+        if ((env["DISABLE_TELEMETRY"] as? String) ?? "").isEmpty { missingExtra.append("DISABLE_TELEMETRY") }
+        if ((env["DISABLE_ERROR_REPORTING"] as? String) ?? "").isEmpty { missingExtra.append("DISABLE_ERROR_REPORTING") }
+        if !missingExtra.isEmpty {
+            return (.warn, "基础 6 项防漏完好，建议一键补齐: \(missingExtra.joined(separator: ", "))")
+        }
+        return (.pass, "9 项防漏与隐私变量完好（TZ=\(expectedTZ) · LANG/LC_ALL · 关遥测/报错 · 无中转残留）")
     }
 
     static func checkClaudeAuth() -> (status: CheckStatus, detail: String) {
@@ -1395,6 +1405,9 @@ fi
 
 export TZ="\(tz)"
 export LANG="en_US.UTF-8"
+export LC_ALL="en_US.UTF-8"
+export DISABLE_TELEMETRY="1"
+export DISABLE_ERROR_REPORTING="1"
 export HTTP_PROXY="http://127.0.0.1:\(cPort)"
 export HTTPS_PROXY="http://127.0.0.1:\(cPort)"
 export ALL_PROXY="http://127.0.0.1:\(cPort)"
@@ -1421,6 +1434,9 @@ exec "\(realBin)" "$@"
             var envObj = (rootObj["env"] as? [String: Any]) ?? [:]
             envObj["TZ"] = tz
             envObj["LANG"] = "en_US.UTF-8"
+            envObj["LC_ALL"] = "en_US.UTF-8"
+            envObj["DISABLE_TELEMETRY"] = "1"
+            envObj["DISABLE_ERROR_REPORTING"] = "1"
             envObj["HTTP_PROXY"] = "http://127.0.0.1:\(cPort)"
             envObj["HTTPS_PROXY"] = "http://127.0.0.1:\(cPort)"
             envObj["ALL_PROXY"] = "http://127.0.0.1:\(cPort)"

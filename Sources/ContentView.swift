@@ -1806,7 +1806,7 @@ struct ContentView: View {
                 .buttonStyle(.plain)
                 .help("发现新版本 \(upd.latestVersion)（当前 v\(SystemEngine.appVersion)），点击前往官网下载更新")
             } else {
-                Text("v2.8")
+                Text("v\(SystemEngine.appVersion)")
                     .font(.system(size: 10.5, design: .monospaced))
                     .foregroundColor(.white.opacity(0.38))
             }
