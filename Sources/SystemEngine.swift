@@ -9,7 +9,7 @@ struct ShellResult: Sendable {
 }
 
 enum SystemEngine {
-    static let appVersion = "2.8.2"
+    static let appVersion = "2.8.3"
     static let homeDir = FileManager.default.homeDirectoryForCurrentUser.path
     static let clashDir = "\(homeDir)/Library/Application Support/io.github.clash-verge-rev.clash-verge-rev"
     static let clashYamlPath = "\(clashDir)/clash-verge.yaml"
@@ -926,7 +926,8 @@ enum SystemEngine {
                 (clashConfigPath, "config.yaml"),
                 (wrapperPath, "claude_wrapper"),
                 (settingsJsonPath, "settings.json"),
-                ("\(homeDir)/.zshrc", "zshrc")
+                ("\(homeDir)/.zshrc", "zshrc"),
+                ("\(homeDir)/.zshenv", "zshenv")
             ]
             for t in targets where fm.fileExists(atPath: t.src) {
                 try? fm.copyItem(atPath: t.src, toPath: "\(dir)/\(t.name)")
@@ -940,7 +941,7 @@ enum SystemEngine {
     static func listBackups() -> [String] {
         let fm = FileManager.default
         guard let list = try? fm.contentsOfDirectory(atPath: backupRoot) else { return [] }
-        let knownFiles = ["Script.js", "config.yaml", "claude_wrapper", "settings.json", "zshrc"]
+        let knownFiles = ["Script.js", "config.yaml", "claude_wrapper", "settings.json", "zshrc", "zshenv"]
         return list.filter { name in
             guard regexMatch(#"^\d{8}-\d{6}$"#, in: name) else { return false }
             let dir = "\(backupRoot)/\(name)"
@@ -951,7 +952,7 @@ enum SystemEngine {
     static func backupFiles(for stamp: String) -> [String] {
         let fm = FileManager.default
         let dir = "\(backupRoot)/\(stamp)"
-        let knownFiles = ["Script.js", "config.yaml", "claude_wrapper", "settings.json", "zshrc"]
+        let knownFiles = ["Script.js", "config.yaml", "claude_wrapper", "settings.json", "zshrc", "zshenv"]
         return knownFiles.filter { fm.fileExists(atPath: "\(dir)/\($0)") }
     }
 
@@ -978,7 +979,8 @@ enum SystemEngine {
             ("config.yaml", clashConfigPath),
             ("claude_wrapper", wrapperPath),
             ("settings.json", settingsJsonPath),
-            ("zshrc", "\(homeDir)/.zshrc")
+            ("zshrc", "\(homeDir)/.zshrc"),
+            ("zshenv", "\(homeDir)/.zshenv")
         ]
         var restored: [String] = []
         for p in pairs {
@@ -1402,6 +1404,7 @@ fi
 export TZ="\(tz)"
 export LANG="en_US.UTF-8"
 export LC_ALL="en_US.UTF-8"
+export BROWSER="false"
 export HTTP_PROXY="http://127.0.0.1:\(cPort)"
 export HTTPS_PROXY="http://127.0.0.1:\(cPort)"
 export ALL_PROXY="http://127.0.0.1:\(cPort)"
@@ -1442,9 +1445,9 @@ exec "\(realBin)" "$@"
             let outData = try JSONSerialization.data(withJSONObject: rootObj, options: [.prettyPrinted, .sortedKeys])
             try outData.write(to: URL(fileURLWithPath: settingsJsonPath), options: .atomic)
 
-            // 3. Ensure ~/.local/bin is prioritized in ~/.zshrc and ~/.zprofile
+            // 3. Ensure ~/.local/bin is prioritized in ~/.zshrc, ~/.zprofile and ~/.zshenv (covers non-interactive zsh -c)
             let pathLine = "export PATH=\"$HOME/.local/bin:$PATH\""
-            for rc in ["\(homeDir)/.zshrc", "\(homeDir)/.zprofile"] {
+            for rc in ["\(homeDir)/.zshrc", "\(homeDir)/.zprofile", "\(homeDir)/.zshenv"] {
                 let existing = (try? String(contentsOfFile: rc, encoding: .utf8)) ?? ""
                 let tailLines = existing.components(separatedBy: .newlines).suffix(5).joined(separator: "\n")
                 if !tailLines.contains(".local/bin:$PATH") {

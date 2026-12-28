@@ -819,7 +819,7 @@
         <a href="#security">隐私与安全</a>
         <a href="https://github.com/vihuela/macAiGuard" target="_blank" rel="noopener">GitHub</a>
       </nav>
-      <a class="nav-cta" id="navDownload" href="https://github.com/vihuela/macAiGuard/releases/download/v2.8.2/AIHydraGuard-v2.8.2-macOS-universal.zip">下载 macOS 版</a>
+      <a class="nav-cta" id="navDownload" href="https://github.com/vihuela/macAiGuard/releases/download/v2.8.3/AIHydraGuard-v2.8.3-macOS-universal.zip">下载 macOS 版</a>
     </div>
   </header>
 
@@ -840,9 +840,9 @@
         </p>
 
         <div class="hero-actions">
-          <a class="btn-primary" id="heroDownload" href="https://github.com/vihuela/macAiGuard/releases/download/v2.8.2/AIHydraGuard-v2.8.2-macOS-universal.zip">
+          <a class="btn-primary" id="heroDownload" href="https://github.com/vihuela/macAiGuard/releases/download/v2.8.3/AIHydraGuard-v2.8.3-macOS-universal.zip">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            <span id="heroDownloadText">免费下载 macOS 通用版 (v2.8.2)</span>
+            <span id="heroDownloadText">免费下载 macOS 通用版 (v2.8.3)</span>
           </a>
           <a class="btn-secondary" href="https://github.com/vihuela/macAiGuard" target="_blank" rel="noopener">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55 0-.27-.01-1.17-.02-2.12-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.25.45-2.28 1.19-3.08-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a10.9 10.9 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.08 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14 0 1.55-.01 2.8-.01 3.18 0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
@@ -940,7 +940,7 @@
             <p class="lead">针对 Anthropic 高强度风控打造，覆盖网页端、Claude Code CLI、本地旧凭证残留与手机 KYC 场景。</p>
             <ul class="check-list">
               <li>补齐 Anthropic 官方 IP 段、CLI 进程兜底、<code>withpersona.com</code> 验证分流与 Claude 出口实时核验</li>
-              <li>Claude CLI 外层硬熔断保护壳 + macOS <code>uchg</code> 防覆盖锁；内层 <code>settings.json</code> 同步锁定 <code>TZ</code> 与 <code>LANG</code> / <code>LC_ALL=en_US.UTF-8</code>（保持官方正常通信与灰度特性，绝不关遥测），自动清除中转站残留</li>
+              <li>Claude CLI 外层硬熔断保护壳 + macOS <code>uchg</code> 防覆盖锁（内置 <code>BROWSER=false</code> 彻底防止登录误弹主力 Chrome，并同步写入 <code>~/.zshenv</code> 覆盖非交互式脚本调用）；内层 <code>settings.json</code> 锁定 <code>TZ</code> 与 <code>LANG</code> / <code>LC_ALL=en_US.UTF-8</code>，自动清除中转站残留</li>
               <li><strong>深度防封洁净</strong>：一键清理旧 Claude 桌面端钥匙串（<code>Claude Safe Storage</code>）、缓存、设备指纹（<code>ant-device-registry</code> / <code>ccd-ids</code>）与 401 死锁，并检测后台高频额度轮询软件（CodexBar / OpenUsage / Orca）</li>
               <li>内置<strong>手机临时同 IP 过 KYC</strong>：仅改 Clash 内存开关、零改动磁盘配置、一键还原</li>
             </ul>
@@ -1029,9 +1029,9 @@
             <h3>🔒 为什么敢放心用？因为代码 100% 透明、零云端上传</h3>
             <p>AI Hydra Guard 纯 SwiftUI 原生编写、无任何第三方闭源 SDK。所有文件读写仅限本机 Clash 与 Claude 配置目录，写入前必先备份；完整源码公开在 GitHub，你也可以直接 <code>./build.sh</code> 在本机从源码编译。</p>
           </div>
-          <a class="btn-primary" id="bottomDownload" href="https://github.com/vihuela/macAiGuard/releases/download/v2.8.2/AIHydraGuard-v2.8.2-macOS-universal.zip">
+          <a class="btn-primary" id="bottomDownload" href="https://github.com/vihuela/macAiGuard/releases/download/v2.8.3/AIHydraGuard-v2.8.3-macOS-universal.zip">
             <span>立即下载</span>
-            <span id="bottomVersion">v2.8.2</span>
+            <span id="bottomVersion">v2.8.3</span>
           </a>
         </div>
 
@@ -1089,7 +1089,7 @@
     <div class="modal-card">
       <div class="modal-head">
         <div>
-          <div class="modal-status">✓ 已开始下载 <span id="modalVer">v2.8.2</span>（macOS 通用版）</div>
+          <div class="modal-status">✓ 已开始下载 <span id="modalVer">v2.8.3</span>（macOS 通用版）</div>
           <h3 id="modalTitle">首次打开只需 2 步放行</h3>
         </div>
         <button class="modal-close" id="modalCloseBtn" aria-label="关闭">×</button>
@@ -1119,7 +1119,7 @@
       </div>
 
       <div class="modal-foot">
-        <a class="modal-retry" id="modalManualLink" href="https://github.com/vihuela/macAiGuard/releases/download/v2.8.2/AIHydraGuard-v2.8.2-macOS-universal.zip">没自动开始下载？点此手动下载 ↗</a>
+        <a class="modal-retry" id="modalManualLink" href="https://github.com/vihuela/macAiGuard/releases/download/v2.8.3/AIHydraGuard-v2.8.3-macOS-universal.zip">没自动开始下载？点此手动下载 ↗</a>
         <button class="modal-ok" id="modalOkBtn">我知道了</button>
       </div>
     </div>
