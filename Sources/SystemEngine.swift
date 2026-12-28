@@ -9,7 +9,7 @@ struct ShellResult: Sendable {
 }
 
 enum SystemEngine {
-    static let appVersion = "2.8.1"
+    static let appVersion = "2.8.2"
     static let homeDir = FileManager.default.homeDirectoryForCurrentUser.path
     static let clashDir = "\(homeDir)/Library/Application Support/io.github.clash-verge-rev.clash-verge-rev"
     static let clashYamlPath = "\(clashDir)/clash-verge.yaml"
@@ -746,12 +746,12 @@ enum SystemEngine {
             emit(CheckItem(
                 id: "claude_settings_env",
                 category: .claudeOnly,
-                title: "内层 ~/.claude/settings.json 防漏与隐私环境变量完好",
+                title: "内层 ~/.claude/settings.json 环境变量完好且无中转残留",
                 status: settingsRes.status,
                 detail: settingsRes.detail,
                 guidance: settingsRes.status == .warn
-                    ? "基础 6 项防漏已就绪，点右侧「部署硬熔断」一键补齐 LC_ALL=en_US.UTF-8、DISABLE_TELEMETRY=1 与 DISABLE_ERROR_REPORTING=1（官方隐私开关，不影响自动更新）。"
-                    : "确保包含 TZ、LANG/LC_ALL、\(cPort) 代理、NO_PROXY 与官方隐私开关，且清理残留的 ANTHROPIC_BASE_URL / AUTH_TOKEN。",
+                    ? "基础 6 项防漏已就绪，点右侧「部署硬熔断」一键补齐 LC_ALL=en_US.UTF-8 最高优先级英文区域兜底。"
+                    : "确保包含 TZ、LANG/LC_ALL、\(cPort) 代理与 NO_PROXY，且清理残留的 ANTHROPIC_BASE_URL / AUTH_TOKEN。",
                 fixAction: .applyClaudeGuard
             ))
 
@@ -887,14 +887,10 @@ enum SystemEngine {
             return (.fail, "异常/缺失项: \(missingCore.joined(separator: ", "))")
         }
 
-        var missingExtra: [String] = []
-        if (env["LC_ALL"] as? String) != "en_US.UTF-8" { missingExtra.append("LC_ALL") }
-        if ((env["DISABLE_TELEMETRY"] as? String) ?? "").isEmpty { missingExtra.append("DISABLE_TELEMETRY") }
-        if ((env["DISABLE_ERROR_REPORTING"] as? String) ?? "").isEmpty { missingExtra.append("DISABLE_ERROR_REPORTING") }
-        if !missingExtra.isEmpty {
-            return (.warn, "基础 6 项防漏完好，建议一键补齐: \(missingExtra.joined(separator: ", "))")
+        if (env["LC_ALL"] as? String) != "en_US.UTF-8" {
+            return (.warn, "基础 6 项防漏完好，建议一键补齐: LC_ALL=en_US.UTF-8")
         }
-        return (.pass, "9 项防漏与隐私变量完好（TZ=\(expectedTZ) · LANG/LC_ALL · 关遥测/报错 · 无中转残留）")
+        return (.pass, "7 项防漏变量完好（TZ=\(expectedTZ) · LANG/LC_ALL · 代理 :\(clashPort) · 无中转残留）")
     }
 
     static func checkClaudeAuth() -> (status: CheckStatus, detail: String) {
@@ -1406,8 +1402,6 @@ fi
 export TZ="\(tz)"
 export LANG="en_US.UTF-8"
 export LC_ALL="en_US.UTF-8"
-export DISABLE_TELEMETRY="1"
-export DISABLE_ERROR_REPORTING="1"
 export HTTP_PROXY="http://127.0.0.1:\(cPort)"
 export HTTPS_PROXY="http://127.0.0.1:\(cPort)"
 export ALL_PROXY="http://127.0.0.1:\(cPort)"
@@ -1435,14 +1429,14 @@ exec "\(realBin)" "$@"
             envObj["TZ"] = tz
             envObj["LANG"] = "en_US.UTF-8"
             envObj["LC_ALL"] = "en_US.UTF-8"
-            envObj["DISABLE_TELEMETRY"] = "1"
-            envObj["DISABLE_ERROR_REPORTING"] = "1"
             envObj["HTTP_PROXY"] = "http://127.0.0.1:\(cPort)"
             envObj["HTTPS_PROXY"] = "http://127.0.0.1:\(cPort)"
             envObj["ALL_PROXY"] = "http://127.0.0.1:\(cPort)"
             envObj["NO_PROXY"] = "localhost,127.0.0.1,::1,.local"
             envObj.removeValue(forKey: "ANTHROPIC_BASE_URL")
             envObj.removeValue(forKey: "ANTHROPIC_AUTH_TOKEN")
+            envObj.removeValue(forKey: "DISABLE_TELEMETRY")
+            envObj.removeValue(forKey: "DISABLE_ERROR_REPORTING")
             rootObj["env"] = envObj
 
             let outData = try JSONSerialization.data(withJSONObject: rootObj, options: [.prettyPrinted, .sortedKeys])

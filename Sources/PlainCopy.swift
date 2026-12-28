@@ -182,7 +182,7 @@ enum PlainCopy {
             case "local_port_proxy":   return "本地通道畅通，系统代理已开启"
             case "claude_wrapper_path":return "没开代理会自动拦截，避免意外裸连"
             case "claude_wrapper_lock":return "已锁定防误删，官方升级不会冲掉保护"
-            case "claude_settings_env":return "已对齐海外时区与英文区域，已关闭遥测与报错上报"
+            case "claude_settings_env":return "已自动对齐海外时区与英文区域，无旧中转干扰"
             case "claude_auth":        return "官方正版账号已登录，状态正常"
             case "hygiene_keychain":   return "很干净，没有旧账号历史记录"
             case "hygiene_cache":      return "很干净，无旧桌面缓存、旧指纹或高危轮询软件"
@@ -217,7 +217,7 @@ enum PlainCopy {
         case "claude_wrapper_lock":return "保护壳还没上防覆盖锁，点右侧一键加锁"
         case "claude_settings_env":
             return item.status == .warn
-                ? "基础防漏已就绪，建议点右侧一键补齐英文区域与关遥测/报错"
+                ? "基础防漏已就绪，建议点右侧一键补齐英文区域兜底（LC_ALL）"
                 : "时区或代理参数不完整，点右侧一键修好"
         case "claude_auth":        return "尚未登录官方正版 Claude 账号"
         case "hygiene_keychain":   return "检测到旧版桌面端密码本残留，建议一键清理"
@@ -259,8 +259,8 @@ enum PlainCopy {
             return "点右侧「一键加锁」，自动给命令行工具套上防误连保护并对齐出口时区。"
         case "claude_settings_env":
             return item.status == .warn
-                ? "点右侧「一键加锁」，无痛追加官方隐私开关（关闭遥测与错误上报）与英文区域（LC_ALL），不影响自动更新。"
-                : "点右侧「一键加锁」，自动对齐出口时区、英文区域、关闭遥测上报并清除中转残留。"
+                ? "点右侧「一键加锁」，无痛追加英文区域兜底（LC_ALL=en_US.UTF-8），保持官方正常通信特征。"
+                : "点右侧「一键加锁」，自动对齐出口时区、英文区域并清除中转残留。"
         case "claude_auth":        return "首次登录请切到左侧「填写 / 改专线」，按底部指引在独立指纹浏览器中完成授权。"
         case "hygiene_keychain":   return "点右侧「一键清理」，安全清掉旧版软件痕迹，不会影响你现在登录的账号。"
         case "hygiene_cache":

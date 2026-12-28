@@ -10,7 +10,7 @@
 - **3 大精准 Bento 体检板块（无「其它」杂项），22 项流式进度体检一屏看全**：
   1. **一、Clash 满血加强**（7 项）：软件运行、本地代理端口与系统代理在线、规则模式与关局域网、TUN `mixed` 混合栈、Clash IPv6 与 **DNS `fake-ip` 实测接管**、Mac 活跃网卡关 IPv6、`tcp-concurrent` + `keep-alive` 性能调优
   2. **二、GPT / Gemini / Claude 公共专线**（7 项）：`Script.js` 自动分流、Fail-Closed 断线自动拦截、锁定 `SOCKS5` 避开 `12323`、AI QUIC（`UDP 443`）回落 + **按进程精准 WebRTC/STUN 防漏** + **封堵 iCloud 私密中转（`mask.icloud.com`）**、MetaCubeX 每日规则集、ChatGPT 与日常流量双轨实测
-  3. **三、Claude 专属防封保护**（8 项，全宽 4+4 双栏）：Anthropic 官方 IP 段 / 进程兜底 / Persona KYC、Claude 实测命中专线、CLI 外层保护壳与 `uchg` 防覆盖锁、`settings.json` 9 项防漏与隐私变量（对齐 `TZ`、`LANG` / `LC_ALL=en_US.UTF-8`、官方 `DISABLE_TELEMETRY=1` / `DISABLE_ERROR_REPORTING=1` 关遥测与错误上报，不影响自动更新）、官方正版登录态、macOS 钥匙串旧 Claude 凭证清理（`Claude Safe Storage`）、旧桌面缓存 / 设备指纹（`ant-device-registry.json` / `ccd-ids.json`） / 401 锁清理及高危额度轮询软件（`CodexBar` / `OpenUsage` / `Orca`）告警
+  3. **三、Claude 专属防封保护**（8 项，全宽 4+4 双栏）：Anthropic 官方 IP 段 / 进程兜底 / Persona KYC、Claude 实测命中专线、CLI 外层保护壳与 `uchg` 防覆盖锁、`settings.json` 7 项防漏变量（对齐 `TZ`、`LANG` / `LC_ALL=en_US.UTF-8` 并保持官方正常通信与灰度特性）、官方正版登录态、macOS 钥匙串旧 Claude 凭证清理（`Claude Safe Storage`）、旧桌面缓存 / 设备指纹（`ant-device-registry.json` / `ccd-ids.json`） / 401 锁清理及高危额度轮询软件（`CodexBar` / `OpenUsage` / `Orca`）告警
 - **多源并行 IP 纯净度体检面板 + 30 分钟本地磁盘缓存**：并行查询公开风控库（`ip-api` / `ProxyCheck` / `Scamalytics`），实时计算综合纯净评级（S～D 级），缓存至 `~/.ai-hydra-guard-backups/ip-cache/` 避免重启触发 429 限流，手动刷新一键强刷。
 - **AI 官网规则集（MetaCubeX）并行校验与一键同步**：左侧实时比对 GitHub `MetaCubeX/meta-rules-dat`，直观展示 OpenAI / Anthropic / Gemini 三个 `.mrs` 规则集是否为最新，支持一键同步重载。
 - **Telegram 风格防截图粒子打码**：默认开启「截图防泄密」，自动对静态住宅 IP、CIDR 网段、代理账号及实时出口 IP 加动态粒子磨砂遮罩（点击单项散开临时查看，再点重新隐藏），配置页同样全自动打码，随时可安全整屏截图分享。
