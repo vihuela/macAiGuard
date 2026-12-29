@@ -9,7 +9,7 @@ struct ShellResult: Sendable {
 }
 
 enum SystemEngine {
-    static let appVersion = "2.8.3"
+    static let appVersion = "2.8.4"
     static let homeDir = FileManager.default.homeDirectoryForCurrentUser.path
     static let clashDir = "\(homeDir)/Library/Application Support/io.github.clash-verge-rev.clash-verge-rev"
     static let clashYamlPath = "\(clashDir)/clash-verge.yaml"
@@ -1057,11 +1057,24 @@ enum SystemEngine {
 
 function main(config, profileName) {
   config["ipv6"] = false;
+  // 清理默认模板里失效 IPv6 / 易超时明文 8.8.8.8，并放行 captive.apple.com 加速 Mac 开盖重连
+  const prevDns = (config.dns && typeof config.dns === "object") ? config.dns : {};
+  const prevFakeFilter = Array.isArray(prevDns["fake-ip-filter"]) ? prevDns["fake-ip-filter"] : [];
+  const cleanFakeFilter = [...new Set([...prevFakeFilter, "*.lan", "*.local", "captive.apple.com"])];
+  const prevNS = Array.isArray(prevDns.nameserver)
+    ? prevDns.nameserver.filter(s => typeof s === "string" && !/^(8\\.8\\.8\\.8|1\\.1\\.1\\.1)$/.test(s.trim()) && !s.includes("::"))
+    : [];
+  const cleanNS = prevNS.length > 0
+    ? [...new Set([...prevNS, "https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"])]
+    : ["https://dns.alidns.com/dns-query", "https://doh.pub/dns-query", "223.5.5.5"];
   config.dns = {
-    ...(config.dns && typeof config.dns === "object" ? config.dns : {}),
+    ...prevDns,
     enable: true,
     ipv6: false,
-    "enhanced-mode": "fake-ip"
+    "enhanced-mode": "fake-ip",
+    "default-nameserver": ["223.5.5.5", "119.29.29.29"],
+    nameserver: cleanNS,
+    "fake-ip-filter": cleanFakeFilter
   };
 
   config["tcp-concurrent"] = true;
@@ -1209,11 +1222,24 @@ function main(config, profileName) {
 function main(config, profileName) {
   // 1. 关闭 IPv6 + 强制 DNS fake-ip（防止双栈 Wi-Fi / 5G 热点旁路与 DNS 泄露）
   config["ipv6"] = false;
+  // 清理默认模板里失效 IPv6 / 易超时明文 8.8.8.8，并放行 captive.apple.com 加速 Mac 开盖重连
+  const prevDns = (config.dns && typeof config.dns === "object") ? config.dns : {};
+  const prevFakeFilter = Array.isArray(prevDns["fake-ip-filter"]) ? prevDns["fake-ip-filter"] : [];
+  const cleanFakeFilter = [...new Set([...prevFakeFilter, "*.lan", "*.local", "captive.apple.com"])];
+  const prevNS = Array.isArray(prevDns.nameserver)
+    ? prevDns.nameserver.filter(s => typeof s === "string" && !/^(8\\.8\\.8\\.8|1\\.1\\.1\\.1)$/.test(s.trim()) && !s.includes("::"))
+    : [];
+  const cleanNS = prevNS.length > 0
+    ? [...new Set([...prevNS, "https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"])]
+    : ["https://dns.alidns.com/dns-query", "https://doh.pub/dns-query", "223.5.5.5"];
   config.dns = {
-    ...(config.dns && typeof config.dns === "object" ? config.dns : {}),
+    ...prevDns,
     enable: true,
     ipv6: false,
-    "enhanced-mode": "fake-ip"
+    "enhanced-mode": "fake-ip",
+    "default-nameserver": ["223.5.5.5", "119.29.29.29"],
+    nameserver: cleanNS,
+    "fake-ip-filter": cleanFakeFilter
   };
 
   // 2. Mac 满血性能调优（内核态 mixed 栈 + 并发竞速 + 长连接保活）

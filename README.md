@@ -8,7 +8,7 @@
 
 - **默认「大白话模式」+ 右上角一键切「专业模式」**：不懂网络的普通 Mac 用户打开就能看懂每一项安全体检与操作指引；右上角 **`大白话`｜`专业`** 随时切回完整底层参数视图。
 - **3 大精准 Bento 体检板块（无「其它」杂项），22 项流式进度体检一屏看全**：
-  1. **一、Clash 满血加强**（7 项）：软件运行、本地代理端口与系统代理在线、规则模式与关局域网、TUN `mixed` 混合栈、Clash IPv6 与 **DNS `fake-ip` 实测接管**、Mac 活跃网卡关 IPv6、`tcp-concurrent` + `keep-alive` 性能调优
+  1. **一、Clash 满血加强**（7 项）：软件运行、本地代理端口与系统代理在线、规则模式与关局域网、TUN `mixed` 混合栈、Clash IPv6 与 **DNS `fake-ip` 实测接管**（并自动清理默认 DNS 失效 IPv6 / 易超时 `8.8.8.8`、放行 `captive.apple.com` 加速 Mac 开盖重连）、Mac 活跃网卡关 IPv6、`tcp-concurrent` + `keep-alive` 性能调优
   2. **二、GPT / Gemini / Claude 公共专线**（7 项）：`Script.js` 自动分流、Fail-Closed 断线自动拦截、锁定 `SOCKS5` 避开 `12323`、AI QUIC（`UDP 443`）回落 + **按进程精准 WebRTC/STUN 防漏** + **封堵 iCloud 私密中转（`mask.icloud.com`）**、MetaCubeX 每日规则集、ChatGPT 与日常流量双轨实测
   3. **三、Claude 专属防封保护**（8 项，全宽 4+4 双栏）：Anthropic 官方 IP 段 / 进程兜底 / Persona KYC、Claude 实测命中专线、CLI 外层保护壳（内置 `BROWSER=false` 防误弹主力 Chrome + 同步写入 `~/.zshenv` 兜底非交互式子 Shell）与 `uchg` 防覆盖锁、`settings.json` 7 项防漏变量（对齐 `TZ`、`LANG` / `LC_ALL=en_US.UTF-8` 并保持官方正常通信与灰度特性）、官方正版登录态、macOS 钥匙串旧 Claude 凭证清理（`Claude Safe Storage`）、旧桌面缓存 / 设备指纹（`ant-device-registry.json` / `ccd-ids.json`） / 401 锁清理及高危额度轮询软件（`CodexBar` / `OpenUsage` / `Orca`）告警
 - **多源并行 IP 纯净度体检面板 + 30 分钟本地磁盘缓存**：并行查询公开风控库（`ip-api` / `ProxyCheck` / `Scamalytics`），实时计算综合纯净评级（S～D 级），缓存至 `~/.ai-hydra-guard-backups/ip-cache/` 避免重启触发 429 限流，手动刷新一键强刷。
